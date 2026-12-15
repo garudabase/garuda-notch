@@ -307,6 +307,7 @@
   function forceCollapse() {
     if (enterTimer) clearTimeout(enterTimer);
     if (leaveTimer) clearTimeout(leaveTimer);
+    if (ctxMenu) closeCtxMenu();
     void setExpanded(false);
   }
 
