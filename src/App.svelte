@@ -203,6 +203,13 @@
     }
   }
 
+  async function cyclePower() {
+    const order: Array<"balanced" | "performance" | "power-saver"> = ["balanced", "performance", "power-saver"];
+    const fallback = order[(order.indexOf(powerProfile) + 1) % order.length];
+    const next = await safeInvoke<"balanced" | "performance" | "power-saver">("cycle_power_profile", { current: powerProfile });
+    powerProfile = next ?? fallback;
+  }
+
   async function refreshStats() {
     const snap = await safeInvoke<NotchSnapshot>("get_notch_snapshot");
     if (!snap) return;
@@ -821,6 +828,7 @@
                       {btDevice}
                       {volume}
                       {muted}
+                      {brightness}
                       {mediaTitle}
                       {mediaArtist}
                       {mediaArt}
@@ -828,8 +836,11 @@
                       {mediaProgress}
                       batteryPercent={stats.battery_percent}
                       batteryStatus={stats.battery_status}
+                      {powerProfile}
                       onToggleMute={() => { muted = !muted; void safeInvoke("toggle_mute"); }}
                       onVolumeChange={(v) => { volume = v; void safeInvoke("set_volume", { volume: v }); }}
+                      onBrightnessChange={(b) => { const safe = Math.max(5, b); brightness = safe; void safeInvoke("set_brightness", { brightness: safe }); }}
+                      onCyclePower={() => void cyclePower()}
                       onToggleBt={() => { const next = !btOn; btOn = next; void safeInvoke("toggle_bluetooth", { enable: next }); }}
                       onMediaPlayPause={() => { mediaPlaying = !mediaPlaying; void safeInvoke("media_action", { action: "play-pause" }); }}
                       onMediaPrev={() => { mediaProgress = 0; void safeInvoke("media_action", { action: "prev" }); }}
@@ -840,20 +851,11 @@
                   </div>
                   <div class="slide">
                     <ActionsTab
-                      {volume}
-                      {muted}
-                      {brightness}
                       {powerProfile}
                       {caffeine}
                       {darkMode}
                       {dnd}
-                      onVolumeChange={(v) => { volume = v; void safeInvoke("set_volume", { volume: v }); }}
-                      onToggleMute={() => { muted = !muted; void safeInvoke("toggle_mute"); }}
-                      onBrightnessChange={(b) => { const safe = Math.max(5, b); brightness = safe; void safeInvoke("set_brightness", { brightness: safe }); }}
-                      onCyclePower={async () => {
-                        const next = await safeInvoke<"balanced" | "performance" | "power-saver">("cycle_power_profile", { current: powerProfile });
-                        if (next) powerProfile = next;
-                      }}
+                      onCyclePower={() => void cyclePower()}
                       onToggleCaffeine={async () => {
                         const next = await safeInvoke<boolean>("toggle_caffeine");
                         caffeine = next ?? !caffeine;

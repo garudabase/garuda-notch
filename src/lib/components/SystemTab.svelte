@@ -15,6 +15,7 @@
     btDevice: string;
     volume: number;
     muted: boolean;
+    brightness: number;
     mediaTitle: string;
     mediaArtist: string;
     mediaArt?: string;
@@ -22,8 +23,11 @@
     mediaProgress: number;
     batteryPercent: number;
     batteryStatus: string;
+    powerProfile: "balanced" | "performance" | "power-saver";
     onToggleMute: () => void;
     onVolumeChange: (v: number) => void;
+    onBrightnessChange: (b: number) => void;
+    onCyclePower: () => void;
     onToggleBt: () => void;
     onMediaPlayPause: () => void;
     onMediaPrev: () => void;
@@ -34,9 +38,9 @@
 
   let {
     cpuPercent, cpuTemp, cpuName, ramText, diskText, wifiSsid, netSpeed,
-    btOn, btDevice, volume, muted, mediaTitle, mediaArtist, mediaArt = "", mediaPlaying,
-    mediaProgress, batteryPercent, batteryStatus,
-    onToggleMute, onVolumeChange, onToggleBt, onMediaPlayPause, onMediaPrev, onMediaNext, onSeek, onRefresh = () => {},
+    btOn, btDevice, volume, muted, brightness, mediaTitle, mediaArtist, mediaArt = "", mediaPlaying,
+    mediaProgress, batteryPercent, batteryStatus, powerProfile,
+    onToggleMute, onVolumeChange, onBrightnessChange, onCyclePower, onToggleBt, onMediaPlayPause, onMediaPrev, onMediaNext, onSeek, onRefresh = () => {},
   }: Props = $props();
 
   let pickerMode = $state<"wifi" | "bt" | null>(null);
@@ -140,19 +144,58 @@
 {:else}
 <div class="sys-wrap">
   <div class="grid-3">
-    <div class="card cpu-card">
-      <div class="title cpu-t icon-row"><Icon name="cpu" size={11} /> CPU {cpuPercent}%{cpuTemp > 0 ? ` · ${cpuTemp}°` : ""}</div>
-      <div class="mq-clip"><div class="sub" use:marqueeOnHover>{cpuName}</div></div>
+    <div class="card stats-card">
+      <div class="stat-col">
+        <div class="title cpu-t icon-row"><Icon name="cpu" size={11} /> CPU {cpuPercent}%</div>
+        <div class="mq-clip"><div class="sub" use:marqueeOnHover>{cpuTemp > 0 ? `${cpuTemp}° · ` : ""}{cpuName}</div></div>
+      </div>
+      <div class="stat-sep"></div>
+      <div class="stat-col">
+        <div class="title ram-t icon-row"><Icon name="ram" size={11} /> RAM</div>
+        <div class="sub">{ramText}</div>
+      </div>
+      <div class="stat-sep"></div>
+      <div class="stat-col">
+        <div class="title disk-t icon-row"><Icon name="storage" size={11} /> Disk</div>
+        <div class="sub">{diskText}</div>
+      </div>
     </div>
 
-    <div class="card ram-card">
-      <div class="title ram-t icon-row"><Icon name="ram" size={12} /> RAM</div>
-      <div class="sub">{ramText}</div>
-    </div>
-
-    <div class="card disk-card">
-      <div class="title disk-t icon-row"><Icon name="storage" size={12} /> Storage</div>
-      <div class="sub">{diskText}</div>
+    <div class="card av-card">
+      <div class="v-col">
+        <span class="v-pct">{volume}%</span>
+        <div class="v-track">
+          <Slider
+            vertical={true}
+            value={volume}
+            ariaLabel="Volume"
+            gradient="linear-gradient(0deg, #f5c2e7, #cba6f7)"
+            glow="rgba(203, 166, 247, 0.5)"
+            onChange={onVolumeChange}
+          />
+        </div>
+        <button class="v-ico" onclick={onToggleMute} title={muted ? "Unmute" : "Mute"} aria-label="Toggle mute">
+          <Icon name={muted ? "muted" : "volume"} size={12} color="#f5c2e7" />
+        </button>
+      </div>
+      <div class="v-col">
+        <span class="v-pct">{brightness}%</span>
+        <div class="v-track">
+          <Slider
+            vertical={true}
+            value={brightness}
+            min={5}
+            max={100}
+            ariaLabel="Brightness"
+            gradient="linear-gradient(0deg, #f9e2af, #fab387)"
+            glow="rgba(249, 226, 175, 0.5)"
+            onChange={onBrightnessChange}
+          />
+        </div>
+        <span class="v-ico" title="Brightness">
+          <Icon name="brightness" size={12} color="#f9e2af" />
+        </span>
+      </div>
     </div>
 
     <button class="card clickable wifi-card" onclick={() => (pickerMode = "wifi")}>
@@ -164,20 +207,6 @@
       <div class="title bt-t icon-row" class:accent={btOn}><Icon name="bluetooth" size={12} /> Bluetooth</div>
       <div class="sub">{!btOn ? "Off" : btDevice || "On"}</div>
     </button>
-
-    <div class="card vol-card">
-      <div class="row-between">
-        <button class="link-btn vol-t icon-row" onclick={onToggleMute}><Icon name={muted ? "muted" : "volume"} size={12} /> {muted ? "Muted" : "Volume"}</button>
-        <span class="pct">{volume}%</span>
-      </div>
-      <Slider
-        value={volume}
-        ariaLabel="Volume"
-        gradient="linear-gradient(90deg, #f5c2e7, #cba6f7)"
-        glow="rgba(203, 166, 247, 0.5)"
-        onChange={onVolumeChange}
-      />
-    </div>
   </div>
 
   <div class="bottom-row">
@@ -213,19 +242,32 @@
       />
     </div>
 
-    <div class="card bat-card">
-      <div class="title icon-row" class:good={batteryStatus === "Charging"} class:low={batteryPercent <= 20}>
-        <Icon name="battery" size={12} /> {batteryPercent}%
+    <button type="button" class="card clickable bat-card" onclick={onCyclePower} title="Click to switch power profile">
+      <div class="bat-top">
+        <span class="title icon-row" class:good={batteryStatus === "Charging" || batteryPercent > 20} class:low={batteryPercent <= 20}>
+          <Icon name="battery" size={12} /> {batteryPercent}%
+        </span>
+        <span class="pwr-pill" class:perf={powerProfile === "performance"} class:saver={powerProfile === "power-saver"}>
+          {powerProfile === "performance" ? "Perf" : powerProfile === "power-saver" ? "Saver" : "Balanced"}
+        </span>
       </div>
       <div class="sub">{batteryStatus}</div>
-    </div>
+      <div class="bat-bar">
+        <div
+          class="bat-fill"
+          class:mid={batteryPercent <= 40 && batteryPercent > 20}
+          class:low={batteryPercent <= 20}
+          style:width={`${Math.max(4, Math.min(100, batteryPercent))}%`}
+        ></div>
+      </div>
+    </button>
   </div>
 </div>
 {/if}
 
 <style>
   .sys-wrap { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }
-  .grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; width: 100%; }
+  .grid-3 { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 84px; gap: 7px; width: 100%; }
   .bottom-row { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 7px; width: 100%; }
 
   .card {
@@ -245,20 +287,48 @@
 
   .title { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .icon-row { display: inline-flex; align-items: center; gap: 5px; }
-  .cpu-t { color: #89b4fa; font-size: 10px; gap: 4px; }
+  .cpu-t { color: #89b4fa; font-size: 10.5px; gap: 4px; }
   .ram-t { color: #cba6f7; }
   .disk-t { color: #fab387; }
   .wifi-t { color: #94e2d5; }
   .bt-t.accent { color: #74c7ec; }
-  .vol-t { color: #f5c2e7; }
-  .vol-card { display: flex; flex-direction: column; justify-content: space-between; }
+  .stats-card {
+    grid-column: span 2;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .stat-col { flex: 1; min-width: 0; }
+  .stat-sep { width: 1px; height: 24px; background: rgba(255, 255, 255, 0.08); flex-shrink: 0; }
+
+  .av-card {
+    grid-column: 3;
+    grid-row: 1 / 3;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 2px;
+    padding: 7px 6px;
+  }
+  .v-col { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 5px; height: 100%; min-height: 0; }
+  .v-pct { font-size: 9px; font-weight: 700; color: #9e9689; line-height: 1; }
+  .v-track { flex: 1; min-height: 44px; display: flex; align-items: stretch; justify-content: center; }
+  .v-ico { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
   .title.good { color: #a6e3a1; }
   .title.low { color: #f38ba8; }
   .sub { font-size: 9px; color: #9e9689; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-
-  .row-between { display: flex; justify-content: space-between; align-items: center; }
-  .link-btn { background: none; border: none; color: inherit; font: inherit; font-size: 11px; font-weight: 700; padding: 0; cursor: pointer; }
-  .pct { font-size: 10px; color: #9e9689; }
+  .bat-card { display: flex; flex-direction: column; justify-content: space-between; gap: 4px; padding: 7px 9px; }
+  .bat-top { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .pwr-pill {
+    font-size: 8.5px; font-weight: 700; padding: 2px 6px; border-radius: 999px; line-height: 1.1;
+    background: rgba(137, 180, 250, 0.16); color: #89b4fa; flex-shrink: 0;
+  }
+  .pwr-pill.perf { background: rgba(243, 139, 168, 0.18); color: #f38ba8; }
+  .pwr-pill.saver { background: rgba(166, 227, 161, 0.18); color: #a6e3a1; }
+  .bat-bar { width: 100%; height: 4px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; }
+  .bat-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #94e2d5, #a6e3a1); transition: width 220ms ease; }
+  .bat-fill.mid { background: linear-gradient(90deg, #f9e2af, #fab387); }
+  .bat-fill.low { background: linear-gradient(90deg, #f38ba8, #eba0ac); }
 
   .media-card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; }
   .media-card > :not(.bg-art):not(.bg-scrim) { position: relative; z-index: 1; }

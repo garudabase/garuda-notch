@@ -1,19 +1,12 @@
 <script lang="ts">
   import { safeInvoke, type ClipItem } from "../ipc";
   import Icon from "./Icon.svelte";
-  import Slider from "./Slider.svelte";
 
   interface Props {
-    volume: number;
-    muted: boolean;
-    brightness: number;
     powerProfile: "balanced" | "performance" | "power-saver";
     caffeine: boolean;
     darkMode: boolean;
     dnd: boolean;
-    onVolumeChange: (v: number) => void;
-    onToggleMute: () => void;
-    onBrightnessChange: (v: number) => void;
     onCyclePower: () => void;
     onToggleCaffeine: () => void;
     onToggleDark: () => void;
@@ -22,8 +15,8 @@
   }
 
   let {
-    volume, muted, brightness, powerProfile, caffeine, darkMode, dnd,
-    onVolumeChange, onToggleMute, onBrightnessChange, onCyclePower, onToggleCaffeine, onToggleDark, onToggleDnd, onActionToast,
+    powerProfile, caffeine, darkMode, dnd,
+    onCyclePower, onToggleCaffeine, onToggleDark, onToggleDnd, onActionToast,
   }: Props = $props();
 
   let subView = $state<"main" | "clip">("main");
@@ -70,59 +63,29 @@
 
 {#if subView === "main"}
   <div class="actions-wrap">
-    <div class="slider-card">
-      <div class="row-between">
-        <button class="link-btn icon-row" onclick={onToggleMute}><Icon name={muted ? "muted" : "volume"} size={12} color="#f5c2e7" /> {muted ? "Volume (Muted)" : "Volume"}</button>
-        <span class="pct">{volume}%</span>
-      </div>
-      <Slider
-        value={volume}
-        ariaLabel="Volume"
-        gradient="linear-gradient(90deg, #f5c2e7, #cba6f7)"
-        glow="rgba(203, 166, 247, 0.5)"
-        onChange={onVolumeChange}
-      />
-    </div>
-
-    <div class="slider-card">
-      <div class="row-between">
-        <span class="lbl bri-lbl icon-row"><Icon name="brightness" size={12} color="#f9e2af" /> Brightness</span>
-        <span class="pct">{brightness}%</span>
-      </div>
-      <Slider
-        value={brightness}
-        min={5}
-        max={100}
-        ariaLabel="Brightness"
-        gradient="linear-gradient(90deg, #f9e2af, #fab387)"
-        glow="rgba(249, 226, 175, 0.5)"
-        onChange={onBrightnessChange}
-      />
-    </div>
-
     <div class="toggles-grid">
       <button class="tile" onclick={onCyclePower}>
-        <Icon name="cpu" size={12} color="#89b4fa" />
+        <Icon name="cpu" size={16} color="#89b4fa" />
         <span>{powerProfile === "performance" ? "Perf" : powerProfile === "power-saver" ? "Saver" : "Balanced"}</span>
       </button>
       <button class="tile" class:active={caffeine} onclick={onToggleCaffeine}>
-        <Icon name="caffeine" size={12} color={caffeine ? "#cba6f7" : "#eae2d4"} />
+        <Icon name="caffeine" size={16} color={caffeine ? "#cba6f7" : "#eae2d4"} />
         <span>{caffeine ? "Awake" : "Caffeine"}</span>
       </button>
       <button class="tile" onclick={onToggleDark}>
-        <Icon name={darkMode ? "moon" : "sun"} size={12} color="#f9e2af" />
+        <Icon name={darkMode ? "moon" : "sun"} size={16} color="#f9e2af" />
         <span>{darkMode ? "Dark" : "Light"}</span>
       </button>
       <button class="tile" onclick={() => onActionToast("Screenshot Saved!")}>
-        <Icon name="shot" size={12} color="#94e2d5" />
+        <Icon name="shot" size={16} color="#94e2d5" />
         <span>Shot</span>
       </button>
       <button class="tile" onclick={openClipView}>
-        <Icon name="clip" size={12} color="#74c7ec" />
+        <Icon name="clip" size={16} color="#74c7ec" />
         <span>Clip</span>
       </button>
       <button class="tile" class:dnd-active={dnd} onclick={onToggleDnd}>
-        <Icon name="bell" size={12} color={dnd ? "#f38ba8" : "#f9e2af"} />
+        <Icon name="bell" size={16} color={dnd ? "#f38ba8" : "#f9e2af"} />
         <span>{dnd ? "DND On" : "DND"}</span>
       </button>
     </div>
@@ -160,20 +123,15 @@
 
 <style>
   .actions-wrap, .sub-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; }
-  .slider-card { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 10px; padding: 8px 10px; }
   .row-between { display: flex; justify-content: space-between; align-items: center; }
-  .lbl, .link-btn { font-size: 11px; font-weight: 700; color: #eae2d4; }
+  .link-btn { font-size: 11px; font-weight: 700; color: #eae2d4; background: none; border: none; padding: 0; font-family: inherit; cursor: pointer; }
   .icon-row { display: inline-flex; align-items: center; gap: 5px; }
-  .link-btn { background: none; border: none; padding: 0; font-family: inherit; cursor: pointer; }
-  .pct { font-size: 10px; color: #9e9689; }
-  .bri-lbl { color: #f9e2af; }
 
-  .toggles-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .toggles-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 8px; }
   .tile {
-    height: 36px;
-    display: flex; align-items: center; justify-content: center; gap: 5px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 9px; color: #eae2d4; font: inherit; font-size: 10px; font-weight: 700;
+    border-radius: 12px; color: #eae2d4; font: inherit; font-size: 10.5px; font-weight: 700;
     cursor: pointer; transition: background 120ms;
   }
   .tile:hover { background: rgba(255, 255, 255, 0.15); }

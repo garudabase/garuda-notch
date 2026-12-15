@@ -4,6 +4,7 @@
     min?: number;
     max?: number;
     step?: number;
+    vertical?: boolean;
     gradient?: string;
     glow?: string;
     ariaLabel?: string;
@@ -15,6 +16,7 @@
     min = 0,
     max = 100,
     step = 1,
+    vertical = false,
     gradient = "linear-gradient(90deg, #f5c2e7, #cba6f7)",
     glow = "rgba(203, 166, 247, 0.45)",
     ariaLabel = "Slider",
@@ -33,23 +35,25 @@
     return Math.max(min, Math.min(max, Math.round(v / step) * step));
   }
 
-  function computeValue(clientX: number): number {
+  function computeValue(e: PointerEvent): number {
     if (!trackEl) return value;
     const rect = trackEl.getBoundingClientRect();
-    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
-    return clamp(min + ratio * (max - min));
+    const ratio = vertical
+      ? 1 - (e.clientY - rect.top) / Math.max(1, rect.height)
+      : (e.clientX - rect.left) / Math.max(1, rect.width);
+    return clamp(min + Math.max(0, Math.min(1, ratio)) * (max - min));
   }
 
   function handlePointerDown(e: PointerEvent) {
     e.preventDefault();
     dragging = true;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
-    onChange(computeValue(e.clientX));
+    onChange(computeValue(e));
   }
 
   function handlePointerMove(e: PointerEvent) {
     if (!dragging) return;
-    onChange(computeValue(e.clientX));
+    onChange(computeValue(e));
   }
 
   function handlePointerUp(e: PointerEvent) {
@@ -61,9 +65,12 @@
   }
 
   function handleWheel(e: WheelEvent) {
+    if (vertical && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
     e.preventDefault();
     e.stopPropagation();
-    const raw = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : -e.deltaY;
+    const raw = vertical
+      ? -e.deltaY
+      : (Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : -e.deltaY);
     const px = e.deltaMode === 1 ? raw * 24 : raw;
     wheelAccum += px;
     const THRESHOLD = 22;
@@ -89,10 +96,12 @@
 <div
   bind:this={trackEl}
   class="slider-hit"
+  class:vertical
   class:dragging
   role="slider"
   tabindex="0"
   aria-label={ariaLabel}
+  aria-orientation={vertical ? "vertical" : "horizontal"}
   aria-valuemin={min}
   aria-valuemax={max}
   aria-valuenow={Math.round(value)}
@@ -104,13 +113,23 @@
   onkeydown={handleKeyDown}
 >
   <div class="track">
-    <div
-      class="fill"
-      style:width={`${pct}%`}
-      style:background={gradient}
-      style:box-shadow={`0 0 10px ${glow}`}
-    ></div>
-    <div class="thumb" style:left={`${pct}%`} style:box-shadow={`0 0 8px ${glow}`}></div>
+    {#if vertical}
+      <div
+        class="fill"
+        style:height={`${pct}%`}
+        style:background={gradient}
+        style:box-shadow={`0 0 10px ${glow}`}
+      ></div>
+      <div class="thumb" style:bottom={`${pct}%`} style:box-shadow={`0 0 8px ${glow}`}></div>
+    {:else}
+      <div
+        class="fill"
+        style:width={`${pct}%`}
+        style:background={gradient}
+        style:box-shadow={`0 0 10px ${glow}`}
+      ></div>
+      <div class="thumb" style:left={`${pct}%`} style:box-shadow={`0 0 8px ${glow}`}></div>
+    {/if}
   </div>
 </div>
 
@@ -123,18 +142,38 @@
     outline: none;
   }
 
+  .slider-hit.vertical {
+    padding: 0 7px;
+    margin: 0 -4px;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+  }
+
   .track {
     position: relative;
     height: 5px;
     background: rgba(255, 255, 255, 0.16);
     border-radius: 999px;
-    transition: height 140ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms;
+    transition: height 140ms cubic-bezier(0.22, 1, 0.36, 1), width 140ms cubic-bezier(0.22, 1, 0.36, 1), background 140ms;
   }
 
-  .slider-hit:hover .track,
-  .slider-hit.dragging .track,
-  .slider-hit:focus-visible .track {
+  .vertical .track {
+    width: 6px;
+    height: 100%;
+  }
+
+  .slider-hit:not(.vertical):hover .track,
+  .slider-hit:not(.vertical).dragging .track,
+  .slider-hit:not(.vertical):focus-visible .track {
     height: 7px;
+    background: rgba(255, 255, 255, 0.24);
+  }
+
+  .vertical:hover .track,
+  .vertical.dragging .track,
+  .vertical:focus-visible .track {
+    width: 8px;
     background: rgba(255, 255, 255, 0.24);
   }
 
@@ -142,6 +181,15 @@
     height: 100%;
     border-radius: 999px;
     transition: width 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .vertical .fill {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    width: 100%;
+    transition: height 120ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .thumb {
@@ -154,7 +202,13 @@
     transform: translate(-50%, -50%) scale(0);
     opacity: 0;
     pointer-events: none;
-    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms, left 120ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 150ms cubic-bezier(0.22, 1, 0.36, 1), opacity 140ms, left 120ms cubic-bezier(0.22, 1, 0.36, 1), bottom 120ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .vertical .thumb {
+    top: auto;
+    left: 50%;
+    transform: translate(-50%, 50%) scale(0);
   }
 
   .slider-hit:hover .thumb,
@@ -163,8 +217,20 @@
     opacity: 1;
   }
 
+  .vertical:hover .thumb,
+  .vertical:focus-visible .thumb {
+    transform: translate(-50%, 50%) scale(1);
+    opacity: 1;
+  }
+
   .slider-hit.dragging .thumb {
     transform: translate(-50%, -50%) scale(1.2);
+    opacity: 1;
+    transition: transform 100ms ease-out;
+  }
+
+  .vertical.dragging .thumb {
+    transform: translate(-50%, 50%) scale(1.2);
     opacity: 1;
     transition: transform 100ms ease-out;
   }
