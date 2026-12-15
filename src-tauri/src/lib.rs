@@ -144,6 +144,70 @@ fn toggle_app_mute(id: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_process_monitor(state: State<'_, AppState>) -> Result<models::ProcessMonitor, String> {
+    let mut sys = state.sys.lock().map_err(|_| "failed to lock system state".to_string())?;
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::All, true);
+    let cores = sys.cpus().len().max(1) as f32;
+    let mut procs: Vec<models::ProcInfo> = sys
+        .processes()
+        .iter()
+        .map(|(pid, p)| models::ProcInfo {
+            pid: pid.as_u32(),
+            name: p.name().to_string_lossy().to_string(),
+            cpu: ((p.cpu_usage() / cores) * 10.0).round() / 10.0,
+            ram: ((p.memory() as f64 / 1_073_741_824.0) * 10.0).round() / 10.0,
+        })
+        .filter(|p| p.ram >= 0.1 || p.cpu >= 0.5)
+        .collect();
+    procs.sort_by(|a, b| {
+        b.cpu
+            .partial_cmp(&a.cpu)
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| b.ram.partial_cmp(&a.ram).unwrap_or(std::cmp::Ordering::Equal))
+    });
+    procs.truncate(16);
+
+    let disks_list = Disks::new_with_refreshed_list();
+    let mut seen = std::collections::HashSet::new();
+    let mut disks = Vec::new();
+    for d in disks_list.iter() {
+        let total = d.total_space();
+        if total < 100 * 1024 * 1024 {
+            continue;
+        }
+        let mount = d.mount_point().to_string_lossy().to_string();
+        if !seen.insert(mount.clone()) {
+            continue;
+        }
+        let used = total.saturating_sub(d.available_space());
+        let pct = ((used as f64 / total as f64) * 100.0).round() as u32;
+        let label = if total >= 1_073_741_824 {
+            format!("{:.0}/{:.0}G", used as f64 / 1_073_741_824.0, total as f64 / 1_073_741_824.0)
+        } else {
+            format!("{:.0}/{:.0}M", used as f64 / 1_048_576.0, total as f64 / 1_048_576.0)
+        };
+        disks.push(models::DiskPart { mount, label, pct });
+    }
+    Ok(models::ProcessMonitor { procs, disks })
+}
+
+#[tauri::command]
+fn kill_process(pid: u32) -> Result<(), String> {
+    if pid <= 1 || pid == std::process::id() {
+        return Err("Refusing to kill protected process".to_string());
+    }
+    let status = Command::new("kill")
+        .arg(pid.to_string())
+        .status()
+        .map_err(|e| format!("kill failed: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Failed to terminate process".to_string())
+    }
+}
+
+#[tauri::command]
 fn get_notch_snapshot(state: State<'_, AppState>) -> Result<NotchSnapshot, String> {
     let stats = collect_system_stats(&state)?;
     let (volume, muted) = platform::get_audio();
@@ -476,7 +540,9 @@ pub fn run() {
             open_local_path,
             list_app_audio,
             set_app_volume,
-            toggle_app_mute
+            toggle_app_mute,
+            get_process_monitor,
+            kill_process
         ])
         .run(tauri::generate_context!())
         .expect("error while running garuda-notch");

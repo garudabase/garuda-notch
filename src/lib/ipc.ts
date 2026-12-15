@@ -67,6 +67,24 @@ export interface AppAudioStream {
   muted: boolean;
 }
 
+export interface ProcInfo {
+  pid: number;
+  name: string;
+  cpu: number;
+  ram: number;
+}
+
+export interface DiskPart {
+  mount: string;
+  label: string;
+  pct: number;
+}
+
+export interface ProcessMonitor {
+  procs: ProcInfo[];
+  disks: DiskPart[];
+}
+
 export interface UserSettings {
   notch_style: "black" | "theme";
   dnd: boolean;

@@ -77,6 +77,27 @@ pub struct AppAudioStream {
 }
 
 #[derive(Serialize, Clone)]
+pub struct ProcInfo {
+    pub pid: u32,
+    pub name: String,
+    pub cpu: f32,
+    pub ram: f64,
+}
+
+#[derive(Serialize, Clone)]
+pub struct DiskPart {
+    pub mount: String,
+    pub label: String,
+    pub pct: u32,
+}
+
+#[derive(Serialize, Clone)]
+pub struct ProcessMonitor {
+    pub procs: Vec<ProcInfo>,
+    pub disks: Vec<DiskPart>,
+}
+
+#[derive(Serialize, Clone)]
 pub struct PrivacyState {
     pub mic_apps: Vec<String>,
     pub cam_apps: Vec<String>,

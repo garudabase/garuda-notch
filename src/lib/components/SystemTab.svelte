@@ -2,6 +2,7 @@
   import Icon from "./Icon.svelte";
   import NetworkPicker from "./NetworkPicker.svelte";
   import Slider from "./Slider.svelte";
+  import StatsDetail from "./StatsDetail.svelte";
 
   interface Props {
     cpuPercent: number;
@@ -45,6 +46,7 @@
 
   let pickerMode = $state<"wifi" | "bt" | null>(null);
   let mediaFocus = $state(false);
+  let statDetailOpen = $state(false);
 
   function marqueeOnHover(node: HTMLElement) {
     const card = node.closest(".card") ?? node;
@@ -141,10 +143,19 @@
       onChange={(v) => onSeek(v / 100)}
     />
   </div>
+{:else if statDetailOpen}
+  <StatsDetail
+    {cpuPercent}
+    {cpuTemp}
+    {cpuName}
+    {ramText}
+    {diskText}
+    onClose={() => (statDetailOpen = false)}
+  />
 {:else}
 <div class="sys-wrap">
   <div class="grid-3">
-    <div class="card stats-card">
+    <button type="button" class="card clickable stats-card" onclick={() => (statDetailOpen = true)} title="Open System Monitor">
       <div class="stat-col">
         <div class="title cpu-t icon-row"><Icon name="cpu" size={11} /> CPU {cpuPercent}%</div>
         <div class="mq-clip"><div class="sub" use:marqueeOnHover>{cpuTemp > 0 ? `${cpuTemp}° · ` : ""}{cpuName}</div></div>
@@ -159,7 +170,7 @@
         <div class="title disk-t icon-row"><Icon name="storage" size={11} /> Disk</div>
         <div class="sub">{diskText}</div>
       </div>
-    </div>
+    </button>
 
     <div class="card av-card">
       <div class="v-col">
