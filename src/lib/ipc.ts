@@ -87,6 +87,7 @@ export interface ClipItem {
   id: string;
   preview: string;
   is_binary: boolean;
+  thumb?: string;
 }
 
 export interface AgendaItem {

@@ -30,17 +30,34 @@
   let clips = $state<ClipItem[]>([]);
   let clipLoading = $state(false);
 
+  const SAMPLE_IMG_THUMB =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#89b4fa"/><stop offset="100%" stop-color="#cba6f7"/></linearGradient></defs><rect width="80" height="80" fill="url(#g)"/><circle cx="28" cy="28" r="8" fill="rgba(255,255,255,0.65)"/><path d="M12 64 34 40l14 14 10-10 12 20Z" fill="rgba(17,17,27,0.45)"/></svg>`,
+    );
+
+  const SAMPLE_CLIPS: ClipItem[] = [
+    { id: "1", preview: "Image 1920×1080 (482 KiB PNG)", is_binary: true, thumb: SAMPLE_IMG_THUMB },
+    { id: "2", preview: "https://github.com/garudabase/garuda-notch", is_binary: false },
+    { id: "3", preview: "pnpm tauri build --no-bundle", is_binary: false },
+    { id: "4", preview: "Save Your Tears (Remix) — The Weeknd", is_binary: false },
+  ];
+
   async function openClipView() {
     subView = "clip";
     clipLoading = true;
     const minWait = new Promise((r) => setTimeout(r, 200));
     const [res] = await Promise.all([safeInvoke<ClipItem[]>("list_clipboard"), minWait]);
-    clips = res ?? [];
+    const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+    clips = res ?? (inTauri ? [] : SAMPLE_CLIPS);
     clipLoading = false;
   }
 
   async function pickClip(item: ClipItem) {
-    await safeInvoke("activate_clipboard_item", { id: item.id });
+    const ok = await safeInvoke("activate_clipboard_item", { id: item.id });
+    if (ok === null && !item.is_binary) {
+      await navigator.clipboard?.writeText(item.preview).catch(() => {});
+    }
     subView = "main";
     onActionToast(item.is_binary ? "Image Copied!" : "Copied!");
   }
@@ -128,7 +145,11 @@
       {:else}
         {#each clips as item (item.id)}
           <button class="clip-row" onclick={() => pickClip(item)}>
-            {#if item.is_binary}<span class="img-tag">IMG</span>{/if}
+            {#if item.thumb}
+              <img class="clip-thumb" src={item.thumb} alt="" />
+            {:else if item.is_binary}
+              <span class="img-tag">IMG</span>
+            {/if}
             <span class="clip-text">{item.preview}</span>
           </button>
         {/each}
@@ -160,14 +181,15 @@
   .tile.dnd-active { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
 
   .mini-btn { background: rgba(243, 139, 168, 0.16); border: none; color: #f38ba8; border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
-  .clip-list { display: flex; flex-direction: column; gap: 4px; max-height: 158px; overflow-y: auto; padding-right: 2px; }
+  .clip-list { display: flex; flex-direction: column; gap: 4px; max-height: 158px; overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
   .clip-row {
-    display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+    display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; text-align: left;
     background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 7px; padding: 6px 8px; color: #eae2d4; font: inherit; font-size: 10px; cursor: pointer;
   }
   .clip-row:hover { background: rgba(255, 255, 255, 0.14); }
   .clip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+  .clip-thumb { width: 24px; height: 24px; border-radius: 5px; object-fit: cover; flex-shrink: 0; }
   .img-tag { background: rgba(116, 199, 236, 0.2); color: #74c7ec; font-size: 8px; font-weight: 700; padding: 1px 4px; border-radius: 4px; flex-shrink: 0; }
   .empty { font-size: 10px; color: #9e9689; text-align: center; padding: 28px 0; }
   .clip-row.skel { cursor: default; pointer-events: none; height: 26px; }

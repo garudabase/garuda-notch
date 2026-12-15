@@ -20,6 +20,8 @@
 ## 3. Typography & Spacing
 - **Font:** Monospace / Geometric (`ui-monospace, SFMono-Regular, Menlo, monospace`).
 - **Card radius:** `10px`, padding `8–10px`, grid gap `7–8px`.
+- **Readable spacing:** Always keep spaces around inline separators (` · `, ` • `) and ensure labels never touch card borders.
+- **Balanced density:** Subviews (`Timer & Pomodoro`, `Now Playing Focus`, `NetworkPicker`) must distribute space cleanly without large empty gaps in the middle.
 - **Tab pills:** Icon-only when inactive; only the active tab expands to show its label (used in both Calendar/Agenda and Right Panel).
 - **Header actions:** Minimalist icon-only pills (`Timer`, `Theme`, `Power`); Timer shows countdown text only while active.
 

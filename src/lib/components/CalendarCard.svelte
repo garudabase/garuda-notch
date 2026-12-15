@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { AgendaItem } from "../ipc";
+  import { onMount } from "svelte";
+  import { safeInvoke, type AgendaItem } from "../ipc";
   import Icon from "./Icon.svelte";
 
   interface Props {
@@ -25,11 +26,62 @@
   let viewYear = $state(today.getFullYear());
   let viewMonth = $state(today.getMonth());
   let selectedDate = $state(fmtDate(today.getFullYear(), today.getMonth(), today.getDate()));
-  let page = $state<0 | 1>(0);
+  let page = $state<0 | 1 | 2>(0);
   let slideDir = $state<"next" | "prev">("next");
   let newTime = $state("09:00");
   let newTitle = $state("");
+  let noteText = $state(
+    typeof localStorage !== "undefined" ? localStorage.getItem("garuda-notch-notes") ?? "" : "",
+  );
+  let noteStatus = $state("");
+  let noteFileInput: HTMLInputElement | undefined = $state();
+  let noteSaveTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSwipe = 0;
+
+  function updateNote(val: string) {
+    noteText = val;
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem("garuda-notch-notes", val);
+    }
+    if (noteSaveTimer) clearTimeout(noteSaveTimer);
+    noteSaveTimer = setTimeout(() => {
+      void safeInvoke("save_notes", { content: val });
+    }, 350);
+  }
+
+  async function saveNoteNow() {
+    const res = await safeInvoke("save_notes", { content: noteText });
+    if (res === null && typeof document !== "undefined") {
+      const blob = new Blob([noteText], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "garuda-notch-notes.txt";
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+    noteStatus = "Saved ✓";
+    setTimeout(() => (noteStatus = ""), 1600);
+  }
+
+  async function openNoteExternal() {
+    const res = await safeInvoke("open_notes_file");
+    if (res === null) {
+      noteFileInput?.click();
+    }
+  }
+
+  function handleNoteFilePick(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    void file.text().then((txt) => updateNote(txt));
+  }
+
+  onMount(() => {
+    void safeInvoke<string>("get_notes").then((txt) => {
+      if (txt !== null) noteText = txt;
+    });
+  });
 
   interface DayCell {
     day: number;
@@ -126,43 +178,42 @@
     viewMonth = next.getMonth();
   }
 
-  function handleWheel(e: WheelEvent) {
-    const isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+  function handleTabWheel(e: WheelEvent) {
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(d) < 10) return;
+    e.preventDefault();
+    e.stopPropagation();
     const now = Date.now();
     if (now - lastSwipe < 220) return;
+    lastSwipe = now;
+    page = ((page + (d > 0 ? 1 : -1) + 3) % 3) as 0 | 1 | 2;
+  }
 
-    if (isHoriz) {
-      e.preventDefault();
-      const dx = e.shiftKey ? e.deltaY : e.deltaX;
-      if (dx === 0) return;
-      lastSwipe = now;
-      if (page === 1) shiftDay(dx > 0 ? 1 : -1);
-      else if (dx > 0) nextMonth();
-      else prevMonth();
-      return;
-    }
-
-    if (!isHoriz) {
-      if (e.deltaY > 18 && page === 0) {
-        e.preventDefault();
-        lastSwipe = now;
-        page = 1;
-      } else if (e.deltaY < -18 && page === 1 && (e.target as HTMLElement)?.closest(".agenda-items") === null) {
-        e.preventDefault();
-        lastSwipe = now;
-        page = 0;
-      }
-    }
+  function handleWheel(e: WheelEvent) {
+    const isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+    if (!isHoriz) return;
+    const now = Date.now();
+    if (now - lastSwipe < 220) return;
+    e.preventDefault();
+    const dx = e.shiftKey ? e.deltaY : e.deltaX;
+    if (dx === 0) return;
+    lastSwipe = now;
+    if (page === 1) shiftDay(dx > 0 ? 1 : -1);
+    else if (page === 0 && dx > 0) nextMonth();
+    else if (page === 0) prevMonth();
   }
 </script>
 
-<section class="cal" onwheel={handleWheel} aria-label={page === 0 ? "Calendar" : "Agenda"}>
-  <nav class="cal-tabs">
+<section class="cal" onwheel={handleWheel} aria-label={page === 0 ? "Calendar" : page === 1 ? "Agenda" : "Notes"}>
+  <nav class="cal-tabs" onwheel={handleTabWheel}>
     <button class:active={page === 0} onclick={() => (page = 0)} aria-label="Calendar">
       <Icon name="calendar" size={12} />{#if page === 0}<span>Calendar</span>{/if}
     </button>
     <button class:active={page === 1} onclick={() => (page = 1)} aria-label="Agenda">
       <Icon name="agenda" size={12} />{#if page === 1}<span>Agenda</span>{/if}
+    </button>
+    <button class:active={page === 2} onclick={() => (page = 2)} aria-label="Notes">
+      <Icon name="notes" size={12} />{#if page === 2}<span>Notes</span>{/if}
     </button>
     {#if page === 1 && selectedDate !== fmtDate(today.getFullYear(), today.getMonth(), today.getDate())}
       <button class="today-btn" onclick={() => { const t = new Date(); selectedDate = fmtDate(t.getFullYear(), t.getMonth(), t.getDate()); }}>Today</button>
@@ -200,7 +251,7 @@
         {/key}
       </div>
     </div>
-  {:else}
+  {:else if page === 1}
     <div class="agenda-wrap">
       <div class="cal-nav">
         <button onclick={() => shiftDay(-1)} aria-label="Previous day">‹</button>
@@ -240,6 +291,26 @@
       </div>
       {/key}
     </div>
+  {:else}
+    <div class="notes-wrap">
+      <textarea
+        class="notes-area"
+        placeholder="Quick scratchpad... (auto-saved)"
+        value={noteText}
+        oninput={(e) => updateNote(e.currentTarget.value)}
+      ></textarea>
+      <div class="notes-foot">
+        <span>{noteStatus || `${noteText.length} chars`}</span>
+        <div class="note-acts">
+          <button type="button" class="note-btn" onclick={openNoteExternal}>Open</button>
+          <button type="button" class="note-btn save" onclick={saveNoteNow}>Save</button>
+          {#if noteText.length > 0}
+            <button type="button" class="clear-note" onclick={() => updateNote("")}>Clear</button>
+          {/if}
+        </div>
+        <input bind:this={noteFileInput} type="file" accept=".txt,.md,text/plain" hidden onchange={handleNoteFilePick} />
+      </div>
+    </div>
   {/if}
 </section>
 
@@ -249,17 +320,29 @@
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
   }
-  .cal-tabs { display: flex; align-items: center; gap: 4px; }
+  .cal-tabs { display: flex; align-items: center; gap: 2px; }
   .cal-tabs button {
-    display: flex; align-items: center; gap: 5px; background: transparent; border: none;
-    color: #9e9689; padding: 4px 9px; border-radius: 999px; cursor: pointer;
-    font: inherit; font-size: 11px; transition: background 140ms, color 140ms;
+    display: flex; align-items: center; gap: 4px; background: transparent; border: none;
+    color: #9e9689; padding: 4px 6px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 11px; transition: background 140ms, color 140ms, padding 140ms;
   }
   .cal-tabs button:hover { background: rgba(255, 255, 255, 0.1); }
-  .cal-tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; }
+  .cal-tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; padding: 4px 9px; }
   .cal-tabs button.today-btn { margin-left: auto; padding: 2px 7px; font-size: 9px; color: #89b4fa; background: rgba(137, 180, 250, 0.14); }
 
-  .cal-body, .agenda-wrap { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; animation: slideUp 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .cal-body, .agenda-wrap, .notes-wrap { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; animation: slideUp 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .notes-area {
+    flex: 1; width: 100%; box-sizing: border-box; resize: none;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px; padding: 7px 8px; color: #eae2d4; font: inherit; font-size: 10px; line-height: 1.45; outline: none;
+  }
+  .notes-area:focus { border-color: rgba(137, 180, 250, 0.5); }
+  .notes-foot { display: flex; justify-content: space-between; align-items: center; font-size: 9px; color: #9e9689; }
+  .note-acts { display: flex; align-items: center; gap: 6px; }
+  .note-btn { background: rgba(255, 255, 255, 0.08); border: none; border-radius: 5px; padding: 2px 6px; color: #eae2d4; font: inherit; font-size: 9px; cursor: pointer; }
+  .note-btn:hover { background: rgba(255, 255, 255, 0.16); }
+  .note-btn.save { color: #a6e3a1; background: rgba(166, 227, 161, 0.14); }
+  .clear-note { background: none; border: none; padding: 0; color: #f38ba8; font: inherit; font-size: 9px; cursor: pointer; }
   @keyframes slideUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
   .cal-nav { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; }

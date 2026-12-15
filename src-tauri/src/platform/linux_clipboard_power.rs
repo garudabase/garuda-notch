@@ -275,6 +275,43 @@ pub fn copy_file_path(path_or_uri: &str) -> Result<String, String> {
     copy_text(first)
 }
 
+fn decode_clip_thumb(id: &str) -> String {
+    let Ok(out) = Command::new("cliphist").args(["decode", id]).output() else {
+        return String::new();
+    };
+    if !out.status.success() || out.stdout.is_empty() || out.stdout.len() > 8_000_000 {
+        return String::new();
+    }
+    let bytes = &out.stdout;
+    let is_img = bytes.starts_with(b"\x89PNG")
+        || bytes.starts_with(b"\xFF\xD8\xFF")
+        || (bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP")
+        || bytes.starts_with(b"GIF8");
+    if !is_img {
+        return String::new();
+    }
+    if bytes.len() <= 64_000 {
+        return format!("data:{};base64,{}", sniff_image_mime(bytes), encode_base64(bytes));
+    }
+    if let Ok(mut child) = Command::new("magick")
+        .args(["-[0]", "-thumbnail", "72x72^", "-gravity", "center", "-extent", "72x72", "png:-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(bytes);
+        }
+        if let Ok(thumb_out) = child.wait_with_output() {
+            if thumb_out.status.success() && !thumb_out.stdout.is_empty() {
+                return format!("data:image/png;base64,{}", encode_base64(&thumb_out.stdout));
+            }
+        }
+    }
+    String::new()
+}
+
 pub fn list_clipboard(limit: usize) -> Vec<ClipItem> {
     let Ok(out) = Command::new("cliphist").arg("list").output() else {
         return Vec::new();
@@ -293,7 +330,8 @@ pub fn list_clipboard(limit: usize) -> Vec<ClipItem> {
             }
             let prev_trimmed = preview.trim().to_string();
             let is_binary = prev_trimmed.starts_with("[[ binary data ");
-            Some(ClipItem { id: clean_id.to_string(), preview: prev_trimmed, is_binary })
+            let thumb = if is_binary { decode_clip_thumb(clean_id) } else { String::new() };
+            Some(ClipItem { id: clean_id.to_string(), preview: prev_trimmed, is_binary, thumb })
         })
         .collect()
 }

@@ -20,10 +20,11 @@
 - [x] **Notifications:** Real-time D-Bus `org.freedesktop.Notifications` listener + XDG app icon resolution + pill OSD
 
 ## Phase 4: Polish, Agenda, Clipboard & Daily Driver ✅
-- [x] **Drag & Drop + Clipboard:** Text, local files, and remote browser images converted to `image/png` via `wl-copy` + `cliphist` history view
-- [x] **Calendar & Agenda:** Tabbed Calendar/Agenda, day swipe, persistent `~/.config/garuda-notch/agenda.json`, and scheduled reminders
-- [x] **Quick Gestures & Minimalist Header:** Compact middle-click play/pause, scroll volume/track, badge jumps, icon-only `Timer`/`Theme`/`Power`
-- [x] **Settings Persistence & Autostart:** `~/.config/garuda-notch/settings.json` (`Black`/`Theme`, `DND`), release binary in `~/.local/bin/garuda-notch`, Niri `spawn-at-startup`
+- [x] **Drag & Drop, Clipboard & Drop Shelf:** Text, files, and browser images (`image/png` via `wl-copy`), `cliphist` history with image thumbnails, and persistent `~/.config/garuda-notch/shelf.json`
+- [x] **Calendar, Agenda & Quick Notes:** 3-tab left card (`Calendar` | `Agenda` | `Notes`), `agenda.json` reminders, and `notes.txt` with Save & `xdg-open`
+- [x] **Now Playing Focus & Timer:** Blurred album art background, expanded Now Playing Focus card with volume slider, and Timer/Pomodoro popover
+- [x] **Quick Gestures, Shortcuts & Badges:** Compact middle-click play/pause, wheel volume/track, infinite tab wrap-around, `1–5`/`Space` dashboard shortcuts, and `DND`/`Caffeine`/`Cam`/`Mic`/`Music` badges
+- [x] **Settings Persistence & Autostart:** `~/.config/garuda-notch/settings.json`, release binary in `~/.local/bin/garuda-notch`, Niri `spawn-at-startup`
 
 ## Phase 5: Custom Context Menu & Settings Modal ✅
 - [x] **Custom Right-Click Menu:** Notch-styled popup menu (`Black`/`Theme`, `DND`, `Settings…`, `Reload UI`, `Quit`)

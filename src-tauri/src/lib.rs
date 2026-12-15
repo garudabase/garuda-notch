@@ -5,7 +5,7 @@ mod settings;
 
 use models::{
     AgendaItem, AudioBrightnessState, BtDevice, ClipItem, FastOsdState, NotchSnapshot,
-    SystemStats, UserSettings, WifiNetwork,
+    ShelfItem, SystemStats, UserSettings, WifiNetwork,
 };
 use std::process::{Child, Command};
 use std::sync::Mutex;
@@ -309,6 +309,31 @@ fn save_agenda(items: Vec<AgendaItem>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_notes() -> String {
+    agenda::load_notes()
+}
+
+#[tauri::command]
+fn save_notes(content: String) -> Result<(), String> {
+    agenda::save_notes(&content)
+}
+
+#[tauri::command]
+fn open_notes_file() -> Result<(), String> {
+    agenda::open_notes_file()
+}
+
+#[tauri::command]
+fn get_shelf() -> Vec<ShelfItem> {
+    agenda::load_shelf()
+}
+
+#[tauri::command]
+fn save_shelf(items: Vec<ShelfItem>) -> Result<(), String> {
+    agenda::save_shelf(&items)
+}
+
+#[tauri::command]
 async fn list_wifi_networks() -> Vec<WifiNetwork> {
     tauri::async_runtime::spawn_blocking(platform::list_wifi_networks)
         .await
@@ -401,6 +426,11 @@ pub fn run() {
             power_action,
             get_agenda,
             save_agenda,
+            get_notes,
+            save_notes,
+            open_notes_file,
+            get_shelf,
+            save_shelf,
             list_wifi_networks,
             connect_wifi,
             toggle_wifi_radio,

@@ -40,6 +40,7 @@
   }: Props = $props();
 
   let pickerMode = $state<"wifi" | "bt" | null>(null);
+  let mediaFocus = $state(false);
 
   function marqueeOnHover(node: HTMLElement) {
     const card = node.closest(".card") ?? node;
@@ -72,11 +73,75 @@
     onToggleBtPower={onToggleBt}
     {onRefresh}
   />
+{:else if mediaFocus}
+  <div class="focus-wrap">
+    {#if mediaArt}
+      <img class="bg-art" src={mediaArt} alt="" aria-hidden="true" />
+      <div class="bg-scrim" aria-hidden="true"></div>
+    {/if}
+    <div class="focus-head">
+      <button class="back-btn" onclick={() => (mediaFocus = false)}>
+        <Icon name="back" size={12} /> Now Playing
+      </button>
+      <div class="focus-status">
+        {#if mediaPlaying}
+          <span class="focus-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+          <span>Playing</span>
+        {:else}
+          <span>Paused</span>
+        {/if}
+      </div>
+    </div>
+    <div class="focus-body">
+      <div class="focus-art">
+        {#if mediaArt}
+          <img class="art-img" src={mediaArt} alt="" />
+        {:else}
+          <Icon name="media" size={30} color="#11111b" />
+        {/if}
+      </div>
+      <div class="focus-info">
+        <div class="focus-title">{mediaTitle}</div>
+        <div class="focus-artist">{mediaArtist}</div>
+        <div class="focus-bar-row">
+          <div class="focus-ctrls">
+            <button onclick={onMediaPrev} aria-label="Previous"><Icon name="prev" size={13} /></button>
+            <button class="play-pill" onclick={onMediaPlayPause} aria-label="Play or pause">
+              <Icon name={mediaPlaying ? "pause" : "play"} size={14} />
+            </button>
+            <button onclick={onMediaNext} aria-label="Next"><Icon name="next" size={13} /></button>
+          </div>
+          <div class="focus-vol">
+            <button class="vol-ico" onclick={onToggleMute} aria-label="Toggle mute">
+              <Icon name={muted ? "muted" : "volume"} size={12} color="#f5c2e7" />
+            </button>
+            <div class="vol-track">
+              <Slider
+                value={volume}
+                ariaLabel="Volume"
+                gradient="linear-gradient(90deg, #f5c2e7, #cba6f7)"
+                glow="rgba(203, 166, 247, 0.5)"
+                onChange={onVolumeChange}
+              />
+            </div>
+            <span class="vol-pct">{volume}%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+    <Slider
+      value={Math.round(mediaProgress * 100)}
+      ariaLabel="Media seek"
+      gradient="linear-gradient(90deg, #f38ba8, #fab387)"
+      glow="rgba(250, 179, 135, 0.5)"
+      onChange={(v) => onSeek(v / 100)}
+    />
+  </div>
 {:else}
 <div class="sys-wrap">
   <div class="grid-3">
     <div class="card cpu-card">
-      <div class="title cpu-t icon-row"><Icon name="cpu" size={12} /> CPU: {cpuPercent}%{cpuTemp > 0 ? ` • ${cpuTemp}°` : ""}</div>
+      <div class="title cpu-t icon-row"><Icon name="cpu" size={11} /> CPU {cpuPercent}%{cpuTemp > 0 ? ` · ${cpuTemp}°` : ""}</div>
       <div class="mq-clip"><div class="sub" use:marqueeOnHover>{cpuName}</div></div>
     </div>
 
@@ -117,14 +182,18 @@
 
   <div class="bottom-row">
     <div class="card media-card">
+      {#if mediaArt}
+        <img class="bg-art" src={mediaArt} alt="" aria-hidden="true" />
+        <div class="bg-scrim" aria-hidden="true"></div>
+      {/if}
       <div class="media-top">
-        <div class="art">
+        <button type="button" class="art art-btn" title="Expand Now Playing" onclick={() => (mediaFocus = true)}>
           {#if mediaArt}
             <img class="art-img" src={mediaArt} alt="" />
           {:else}
             <Icon name="media" size={14} color="#11111b" />
           {/if}
-        </div>
+        </button>
         <div class="media-meta">
           <div class="mq-clip"><div class="title" use:marqueeOnHover>{mediaTitle}</div></div>
           <div class="mq-clip"><div class="sub" use:marqueeOnHover>{mediaArtist}</div></div>
@@ -176,12 +245,13 @@
 
   .title { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .icon-row { display: inline-flex; align-items: center; gap: 5px; }
-  .cpu-t { color: #89b4fa; }
+  .cpu-t { color: #89b4fa; font-size: 10px; gap: 4px; }
   .ram-t { color: #cba6f7; }
   .disk-t { color: #fab387; }
   .wifi-t { color: #94e2d5; }
   .bt-t.accent { color: #74c7ec; }
   .vol-t { color: #f5c2e7; }
+  .vol-card { display: flex; flex-direction: column; justify-content: space-between; }
   .title.good { color: #a6e3a1; }
   .title.low { color: #f38ba8; }
   .sub { font-size: 9px; color: #9e9689; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -190,14 +260,60 @@
   .link-btn { background: none; border: none; color: inherit; font: inherit; font-size: 11px; font-weight: 700; padding: 0; cursor: pointer; }
   .pct { font-size: 10px; color: #9e9689; }
 
-  .media-card { display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; }
+  .media-card { position: relative; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; }
+  .media-card > :not(.bg-art):not(.bg-scrim) { position: relative; z-index: 1; }
+  .bg-art {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    filter: blur(20px) saturate(1.55) brightness(0.46); transform: scale(1.28);
+    pointer-events: none; z-index: 0;
+  }
+  .bg-scrim {
+    position: absolute; inset: 0; pointer-events: none; z-index: 0;
+    background: linear-gradient(135deg, rgba(14, 14, 18, 0.35), rgba(14, 14, 18, 0.62));
+  }
   .media-top { display: flex; align-items: center; gap: 8px; }
   .art { width: 28px; height: 28px; border-radius: 6px; background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa); color: #11111b; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; overflow: hidden; }
+  .art-btn { border: none; padding: 0; cursor: pointer; transition: transform 130ms; }
+  .art-btn:hover { transform: scale(1.06); }
   .art-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+  .focus-wrap {
+    position: relative; overflow: hidden;
+    display: flex; flex-direction: column; justify-content: space-between; height: 100%; box-sizing: border-box;
+    padding: 10px 12px; gap: 10px; border-radius: 12px;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
+    animation: fadeIn 140ms ease-out;
+  }
+  .focus-wrap > :not(.bg-art):not(.bg-scrim) { position: relative; z-index: 1; }
+  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .focus-head { display: flex; justify-content: space-between; align-items: center; }
+  .focus-status { display: inline-flex; align-items: center; gap: 6px; font-size: 9px; font-weight: 700; color: #9e9689; background: rgba(255, 255, 255, 0.08); padding: 2px 8px; border-radius: 999px; }
+  .back-btn { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .focus-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
+  .focus-eq i { width: 2px; height: 9px; border-radius: 2px; background: #f5c2e7; transform-origin: bottom; animation: fq 0.7s ease-in-out infinite alternate; }
+  .focus-eq i:nth-child(2) { animation-delay: 0.18s; }
+  .focus-eq i:nth-child(3) { animation-delay: 0.36s; }
+  .focus-eq i:nth-child(4) { animation-delay: 0.52s; }
+  @keyframes fq { from { transform: scaleY(0.28); } to { transform: scaleY(1); } }
+  .focus-body { display: flex; align-items: center; gap: 14px; flex: 1; min-height: 0; }
+  .focus-art { width: 84px; height: 84px; border-radius: 14px; background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa); display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+  .focus-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
+  .focus-title { font-size: 13px; font-weight: 700; color: #eae2d4; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .focus-artist { font-size: 10px; color: #9e9689; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .focus-bar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
+  .focus-ctrls { display: flex; align-items: center; gap: 6px; }
+  .focus-ctrls button { background: rgba(255, 255, 255, 0.08); border: none; border-radius: 8px; color: #eae2d4; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
+  .focus-ctrls button:hover { background: rgba(255, 255, 255, 0.16); }
+  .focus-ctrls button.play-pill { width: 34px; background: rgba(245, 194, 231, 0.22); color: #f5c2e7; }
+  .focus-vol { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; max-width: 136px; }
+  .vol-ico { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; flex-shrink: 0; }
+  .vol-track { flex: 1; min-width: 0; }
+  .vol-pct { font-size: 9px; color: #9e9689; width: 24px; text-align: right; flex-shrink: 0; }
   .media-meta { flex: 1; min-width: 0; overflow: hidden; }
   .mq-clip { overflow: hidden; width: 100%; }
   :global(.mq-run) {
-    display: inline-block !important;
+    display: block !important;
+    width: max-content !important;
     overflow: visible !important;
     text-overflow: clip !important;
     animation: mqSlide var(--mq-dur, 3s) ease-in-out infinite alternate;

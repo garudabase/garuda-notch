@@ -117,6 +117,7 @@ pub struct ClipItem {
     pub id: String,
     pub preview: String,
     pub is_binary: bool,
+    pub thumb: String,
 }
 
 #[derive(Serialize, Deserialize, Clone)]
@@ -142,4 +143,14 @@ pub struct BtDevice {
     pub mac: String,
     pub name: String,
     pub connected: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ShelfItem {
+    pub id: u64,
+    pub kind: String,
+    pub label: String,
+    pub payload: String,
+    pub mime: Option<String>,
+    pub time: String,
 }

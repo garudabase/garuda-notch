@@ -23,13 +23,14 @@
   import NotificationsPage, { type NotifItem } from "./lib/components/NotificationsPage.svelte";
   import ContextMenu from "./lib/components/ContextMenu.svelte";
   import SettingsModal from "./lib/components/SettingsModal.svelte";
+  import TimerPopover from "./lib/components/TimerPopover.svelte";
+  import ShelfTab, { type ShelfItem } from "./lib/components/ShelfTab.svelte";
 
   const isSettingsWin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "settings";
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
   let hovered = $state(false);
-  let rightPage = $state<0 | 1>(0);
-  let sysTab = $state<0 | 1 | 2>(0);
+  let sysTab = $state<0 | 1 | 2 | 3 | 4>(0);
   let userSettings = $state<UserSettings>({ ...DEFAULT_SETTINGS });
   const notchStyle = $derived(userSettings.notch_style);
   const dnd = $derived(userSettings.dnd);
@@ -44,6 +45,8 @@
   let bannerGradient = $state("");
   let bannerImage = $state("");
   let powerOpen = $state(false);
+  let timerOpen = $state(false);
+  let timerRunning = $state(false);
   let confirmPower = $state<"reboot" | "poweroff" | null>(null);
   let ctxMenu = $state<{ x: number; y: number } | null>(null);
   let settingsOpen = $state(false);
@@ -82,6 +85,7 @@
   let timerSeconds = $state(0);
   let notifications = $state<NotifItem[]>([]);
   let agendaItems = $state<AgendaItem[]>([]);
+  let shelfItems = $state<ShelfItem[]>([]);
   const firedReminders = new Set<string>();
   let dropCooldownUntil = 0;
   let mediaInit = false;
@@ -255,6 +259,7 @@
     hovered = next;
     if (!next) {
       powerOpen = false;
+      timerOpen = false;
       confirmPower = null;
     }
     try {
@@ -350,10 +355,9 @@
     showBanner(`${volume}%`, 1400, "volume", "#f5c2e7", volume, "linear-gradient(90deg, #f5c2e7, #cba6f7)");
   }
 
-  function openJump(targetPage: 0 | 1, tab: 0 | 1 | 2 = 0) {
+  function openJump(tab: 0 | 1 | 2 | 3 | 4 = 0) {
     if (enterTimer) clearTimeout(enterTimer);
     bannerText = "";
-    rightPage = targetPage;
     sysTab = tab;
     void setExpanded(true);
   }
@@ -376,26 +380,47 @@
     }
   }
 
-  function handleRightWheel(e: WheelEvent) {
-    const isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
-    if (isHoriz && rightPage === 0) {
-      e.preventDefault();
-      const now = Date.now();
-      if (now - lastSwipe < 220) return;
-      lastSwipe = now;
-      const d = e.shiftKey ? e.deltaY : e.deltaX;
-      sysTab = (d > 0 ? Math.min(2, sysTab + 1) : Math.max(0, sysTab - 1)) as 0 | 1 | 2;
-      return;
-    }
-    if (!isHoriz && e.deltaY > 20 && rightPage === 0) rightPage = 1;
-    else if (!isHoriz && e.deltaY < -20 && rightPage === 1) rightPage = 0;
+  function handleTabsWheel(e: WheelEvent) {
+    const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(d) < 10) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const now = Date.now();
+    if (now - lastSwipe < 220) return;
+    lastSwipe = now;
+    sysTab = ((sysTab + (d > 0 ? 1 : -1) + 5) % 5) as 0 | 1 | 2 | 3 | 4;
   }
 
-  function cycleTimer() {
-    if (timerSeconds === 0) timerSeconds = 5 * 60;
-    else if (timerSeconds <= 5 * 60) timerSeconds = 15 * 60;
-    else if (timerSeconds <= 15 * 60) timerSeconds = 25 * 60;
-    else timerSeconds = 0;
+  function handleRightWheel(e: WheelEvent) {
+    const isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+    if (!isHoriz) return;
+    e.preventDefault();
+    const now = Date.now();
+    if (now - lastSwipe < 220) return;
+    lastSwipe = now;
+    const d = e.shiftKey ? e.deltaY : e.deltaX;
+    sysTab = ((sysTab + (d > 0 ? 1 : -1) + 5) % 5) as 0 | 1 | 2 | 3 | 4;
+  }
+
+  function startTimer(mins: number) {
+    timerSeconds = mins * 60;
+    timerRunning = true;
+    timerOpen = false;
+  }
+
+  function resetTimer() {
+    timerSeconds = 0;
+    timerRunning = false;
+  }
+
+  function persistShelf(next: ShelfItem[]) {
+    shelfItems = next;
+    void safeInvoke("save_shelf", { items: next });
+  }
+
+  function stashShelf(kind: ShelfItem["kind"], label: string, payload: string, mime?: string) {
+    const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    persistShelf([{ id: Date.now(), kind, label, payload, mime, time: t }, ...shelfItems].slice(0, 12));
   }
 
   async function handleDrop(e: DragEvent) {
@@ -403,10 +428,19 @@
     dropActive = false;
     dropCooldownUntil = Date.now() + 2000;
     void setExpanded(false);
+    const dt = e.dataTransfer;
+    const droppedFile = dt?.files?.[0];
+    const droppedText = dt?.getData("text/uri-list")?.trim() || dt?.getData("text/plain")?.trim() || "";
     // Extract DataTransfer payload synchronously before any await
-    const label = await copyDroppedData(e.dataTransfer, (progress) => {
+    const label = await copyDroppedData(dt, (progress) => {
       showBanner(progress, 4000, "clip", "#89b4fa");
     });
+    if (droppedFile) {
+      stashShelf(droppedFile.type.startsWith("image/") ? "image" : "file", droppedFile.name, droppedFile.name, droppedFile.type);
+    } else if (droppedText) {
+      const isImg = label === "Image Copied!";
+      stashShelf(isImg ? "image" : "text", droppedText.slice(0, 48), droppedText);
+    }
     dropCooldownUntil = Date.now() + 900;
     if (label) showBanner(label, 2400, "clip", "#a6e3a1");
   }
@@ -426,6 +460,42 @@
     }
   }
 
+  const SAMPLE_ART =
+    "data:image/svg+xml;utf8," +
+    encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#f38ba8"/><stop offset="50%" stop-color="#cba6f7"/><stop offset="100%" stop-color="#89b4fa"/></linearGradient></defs><rect width="120" height="120" fill="url(#g)"/><circle cx="60" cy="52" r="24" fill="rgba(17,17,27,0.35)"/><circle cx="60" cy="52" r="8" fill="#eae2d4"/><rect x="26" y="88" width="68" height="8" rx="4" fill="rgba(17,17,27,0.4)"/></svg>`,
+    );
+
+  function loadBrowserSamples() {
+    const t = new Date();
+    const todayKey = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-${String(t.getDate()).padStart(2, "0")}`;
+    stats = { ...stats, net_speed: "↓1.2M ↑240K" };
+    wifiSsid = "Garuda-5G";
+    btDevice = "WH-1000XM5";
+    mediaTitle = "Save Your Tears (Remix)";
+    mediaArtist = "The Weeknd, Ariana Grande";
+    mediaArt = SAMPLE_ART;
+    mediaPlaying = true;
+    mediaProgress = 0.42;
+    micApps = ["Discord"];
+    camApps = ["OBS Studio"];
+    notifications = [
+      { id: 1, app: "Discord", summary: "UI/UX Thread", body: "Blur album art sudah mantap!", time: "13:05" },
+      { id: 2, app: "GitHub", summary: "garudabase/garuda-notch", body: "main pushed (881dddc)", time: "12:57" },
+    ];
+    if (agendaItems.length === 0) {
+      agendaItems = [
+        { id: 1, date: todayKey, time: "09:30", title: "Daily Standup", done: true, color: "#89b4fa" },
+        { id: 2, date: todayKey, time: "14:00", title: "Notch UI Review", done: false, color: "#cba6f7" },
+      ];
+    }
+    shelfItems = [
+      { id: 1, kind: "image", label: "album-cover.svg", payload: SAMPLE_ART, mime: "image/svg+xml", time: "13:02" },
+      { id: 2, kind: "text", label: "github.com/garudabase/garuda-notch", payload: "https://github.com/garudabase/garuda-notch", time: "12:55" },
+      { id: 3, kind: "file", label: "notes-backup.txt", payload: "/home/supardi/.config/garuda-notch/notes.txt", time: "12:40" },
+    ];
+  }
+
   onMount(() => {
     void safeInvoke<UserSettings>("get_settings").then((saved) => {
       if (saved) userSettings = { ...DEFAULT_SETTINGS, ...saved };
@@ -443,11 +513,33 @@
     }
 
     updateClock();
-    void safeInvoke<AgendaItem[]>("get_agenda").then((saved) => {
-      if (saved) agendaItems = saved;
-    });
-    void refreshStats();
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") forceCollapse(); };
+    if (!inTauri) {
+      loadBrowserSamples();
+    } else {
+      void safeInvoke<AgendaItem[]>("get_agenda").then((saved) => {
+        if (saved) agendaItems = saved;
+      });
+      void safeInvoke<ShelfItem[]>("get_shelf").then((saved) => {
+        if (saved) shelfItems = saved;
+      });
+      void refreshStats();
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        forceCollapse();
+        return;
+      }
+      if (!hovered || timerOpen || powerOpen) return;
+      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (e.key >= "1" && e.key <= "5") {
+        sysTab = (Number(e.key) - 1) as 0 | 1 | 2 | 3 | 4;
+      } else if (e.code === "Space") {
+        e.preventDefault();
+        mediaPlaying = !mediaPlaying;
+        void safeInvoke("media_action", { action: "play-pause" });
+      }
+    };
     const onVisibility = () => { if (document.hidden) forceCollapse(); };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
     document.addEventListener("mouseleave", handleMouseLeave);
@@ -474,6 +566,8 @@
             if (firstPath) {
               showBanner("Copying...", 4000, "clip", "#89b4fa");
               const label = await safeInvoke<string>("copy_clipboard_path", { path: firstPath });
+              const base = firstPath.split("/").pop() || firstPath;
+              stashShelf(label === "Image Copied!" ? "image" : "file", base, firstPath);
               dropCooldownUntil = Date.now() + 900;
               showBanner(label ?? "File Copied!", 2400, "clip", "#a6e3a1");
             }
@@ -484,7 +578,19 @@
     const cId = setInterval(() => {
       updateClock();
       checkAgendaReminders();
-      if (timerSeconds > 0) timerSeconds--;
+      if (timerRunning && timerSeconds > 0) {
+        timerSeconds--;
+        if (timerSeconds === 0) {
+          timerRunning = false;
+          handleIncomingNotif({
+            id: Date.now(),
+            app: "Timer",
+            icon: "",
+            summary: "Timer Finished!",
+            body: "Countdown completed",
+          });
+        }
+      }
     }, 1000);
     const sId = setInterval(() => void refreshStats(), 2000);
     const oId = setInterval(() => void pollFastOsd(), 300);
@@ -555,17 +661,17 @@
         <div class="compact-row">
           <span>{timeStr}</span>
           {#if camApps.length > 0}
-            <button type="button" class="pill-badge cam-badge" title={`Camera: ${camApps.join(", ")}`} onclick={() => openJump(0, 2)}>
+            <button type="button" class="pill-badge cam-badge" title={`Camera: ${camApps.join(", ")}`} onclick={() => openJump(2)}>
               <Icon name="cam" size={10} />
             </button>
           {/if}
           {#if micApps.length > 0}
-            <button type="button" class="pill-badge mic-badge" title={`Mic: ${micApps.join(", ")}`} onclick={() => openJump(0, 2)}>
+            <button type="button" class="pill-badge mic-badge" title={`Mic: ${micApps.join(", ")}`} onclick={() => openJump(2)}>
               <Icon name="mic" size={10} />
             </button>
           {/if}
           {#if mediaPlaying}
-            <button type="button" class="pill-badge music-badge" onclick={() => openJump(0, 0)}>
+            <button type="button" class="pill-badge music-badge" onclick={() => openJump(0)}>
               {#if mediaArt}
                 <img class="mini-art" src={mediaArt} alt="" />
               {:else}
@@ -575,8 +681,18 @@
             </button>
           {/if}
           {#if timerSeconds > 0}<span class="pill-badge timer-badge"><Icon name="timer" size={10} /> {timerText}</span>{/if}
+          {#if dnd}
+            <button type="button" class="pill-badge dnd-badge" title="Do Not Disturb" onclick={() => openJump(3)}>
+              <Icon name="moon" size={10} />
+            </button>
+          {/if}
+          {#if caffeine}
+            <button type="button" class="pill-badge caf-badge" title="Caffeine Active" onclick={() => openJump(1)}>
+              <Icon name="caffeine" size={10} />
+            </button>
+          {/if}
           {#if notifications.length > 0}
-            <button type="button" class="pill-badge notif-badge" onclick={() => openJump(1, 0)}>
+            <button type="button" class="pill-badge notif-badge" onclick={() => openJump(3)}>
               <Icon name="bell" size={10} /> {notifications.length}
             </button>
           {/if}
@@ -598,10 +714,10 @@
                 <button
                   class="icon-btn"
                   class:has-text={timerSeconds > 0}
-                  class:active={timerSeconds > 0}
-                  title="Timer (5m / 15m / 25m)"
+                  class:active={timerSeconds > 0 || timerOpen}
+                  title="Timer & Pomodoro"
                   aria-label="Timer"
-                  onclick={cycleTimer}
+                  onclick={() => { powerOpen = false; timerOpen = !timerOpen; }}
                 >
                   <Icon name="timer" size={11} />
                   {#if timerSeconds > 0}<span>{timerText}</span>{/if}
@@ -629,14 +745,23 @@
                   class:active={powerOpen}
                   title="Power Menu"
                   aria-label="Power Menu"
-                  onclick={() => { confirmPower = null; powerOpen = !powerOpen; }}
+                  onclick={() => { timerOpen = false; confirmPower = null; powerOpen = !powerOpen; }}
                 >
                   <Icon name="power" size={11} />
                 </button>
               </div>
             </header>
 
-            {#if powerOpen}
+            {#if timerOpen}
+              <TimerPopover
+                seconds={timerSeconds}
+                running={timerRunning}
+                onStart={startTimer}
+                onTogglePause={() => (timerRunning = !timerRunning)}
+                onReset={resetTimer}
+                onClose={() => (timerOpen = false)}
+              />
+            {:else if powerOpen}
               <div class="power-panel">
                 <div class="power-head">
                   <button class="back-link" onclick={() => { confirmPower = null; powerOpen = false; }}>
@@ -662,8 +787,8 @@
                   </button>
                 </div>
               </div>
-            {:else if rightPage === 0}
-              <nav class="tabs">
+            {:else}
+              <nav class="tabs" onwheel={handleTabsWheel}>
                 <button class:active={sysTab === 0} onclick={() => (sysTab = 0)}>
                   <Icon name="system" size={12} />{#if sysTab === 0}<span>System & Media</span>{/if}
                 </button>
@@ -673,10 +798,16 @@
                 <button class:active={sysTab === 2} onclick={() => (sysTab = 2)}>
                   <Icon name="privacy" size={12} />{#if sysTab === 2}<span>Privacy</span>{/if}
                 </button>
+                <button class:active={sysTab === 3} onclick={() => (sysTab = 3)}>
+                  <Icon name="bell" size={12} />{#if sysTab === 3}<span>Notifications</span>{/if}{#if notifications.length > 0}<span class="tab-count">{notifications.length}</span>{/if}
+                </button>
+                <button class:active={sysTab === 4} onclick={() => (sysTab = 4)}>
+                  <Icon name="shelf" size={12} />{#if sysTab === 4}<span>Shelf</span>{/if}{#if shelfItems.length > 0}<span class="tab-count shelf-cnt">{shelfItems.length}</span>{/if}
+                </button>
               </nav>
 
               <div class="carousel-viewport">
-                <div class="carousel-track" style:transform={`translateX(-${sysTab * (100 / 3)}%)`}>
+                <div class="carousel-track" style:transform={`translateX(-${sysTab * 20}%)`}>
                   <div class="slide">
                     <SystemTab
                       cpuPercent={stats.cpu_percent}
@@ -747,27 +878,44 @@
                   <div class="slide">
                     <PrivacyTab {micApps} {camApps} />
                   </div>
+                  <div class="slide">
+                    <NotificationsPage
+                      items={notifications}
+                      {dnd}
+                      onToggleDnd={() => patchSettings({ dnd: !dnd })}
+                      onClearAll={() => (notifications = [])}
+                      onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
+                      onActivate={(item) => {
+                        notifications = notifications.filter((n) => n.id !== item.id);
+                        void setExpanded(false);
+                        void safeInvoke("focus_app_window", { app: item.app });
+                      }}
+                    />
+                  </div>
+                  <div class="slide">
+                    <ShelfTab
+                      items={shelfItems}
+                      onCopyItem={async (item) => {
+                        if (inTauri) {
+                          if (item.kind === "file" || (item.kind === "image" && !item.payload.startsWith("data:"))) {
+                            await safeInvoke("copy_clipboard_path", { path: item.payload });
+                          } else {
+                            await safeInvoke("copy_clipboard_text", { text: item.payload });
+                          }
+                        } else {
+                          await navigator.clipboard?.writeText(item.payload).catch(() => {});
+                        }
+                        dropCooldownUntil = Date.now() + 1400;
+                        void setExpanded(false);
+                        showBanner(item.kind === "image" ? "Image Copied!" : "Copied!", 1500, "clip", "#a6e3a1");
+                      }}
+                      onRemove={(id) => persistShelf(shelfItems.filter((s) => s.id !== id))}
+                      onClear={() => persistShelf([])}
+                    />
+                  </div>
                 </div>
               </div>
-            {:else}
-              <NotificationsPage
-                items={notifications}
-                {dnd}
-                onToggleDnd={() => patchSettings({ dnd: !dnd })}
-                onClearAll={() => (notifications = [])}
-                onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
-                onActivate={(item) => {
-                  notifications = notifications.filter((n) => n.id !== item.id);
-                  void setExpanded(false);
-                  void safeInvoke("focus_app_window", { app: item.app });
-                }}
-              />
             {/if}
-          </div>
-
-          <div class="page-dots">
-            <button class:active={rightPage === 0} onclick={() => (rightPage = 0)} aria-label="System page"></button>
-            <button class:active={rightPage === 1} onclick={() => (rightPage = 1)} aria-label="Notifications page"></button>
           </div>
         </div>
       {/if}
@@ -800,6 +948,10 @@
 {/if}
 
 <style>
+  :global(*, *::before, *::after) { box-sizing: border-box; }
+  :global(::-webkit-scrollbar) { width: 4px; height: 4px; }
+  :global(::-webkit-scrollbar-track) { background: transparent; }
+  :global(::-webkit-scrollbar-thumb) { background: rgba(255, 255, 255, 0.22); border-radius: 999px; }
   :global(html, body) {
     margin: 0; padding: 0; background: transparent; overflow: hidden; cursor: default;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #eae2d4; user-select: none;
@@ -827,6 +979,8 @@
     to { transform: scaleY(1); }
   }
   .timer-badge { background: rgba(137, 180, 250, 0.16); border: 1px solid rgba(137, 180, 250, 0.28); color: #89b4fa; }
+  .dnd-badge { background: rgba(243, 139, 168, 0.18); border: 1px solid rgba(243, 139, 168, 0.35); color: #f38ba8; padding: 1px 5px; }
+  .caf-badge { background: rgba(203, 166, 247, 0.18); border: 1px solid rgba(203, 166, 247, 0.35); color: #cba6f7; padding: 1px 5px; }
   .notif-badge { background: rgba(249, 226, 175, 0.16); border: 1px solid rgba(249, 226, 175, 0.28); color: #f9e2af; }
 
   .dashboard { width: 616px; height: 274px; display: flex; gap: 10px; padding: 4px 0 6px; animation: panelIn 180ms cubic-bezier(0.22, 1, 0.36, 1); }
@@ -869,17 +1023,14 @@
   .power-card.warn { color: #fab387; }
   .power-card.danger { color: #f38ba8; }
 
-  .tabs { display: flex; gap: 6px; }
-  .tabs button { display: flex; align-items: center; gap: 5px; background: transparent; border: none; color: #9e9689; padding: 4px 10px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 11px; transition: background 140ms, color 140ms; }
+  .tabs { display: flex; align-items: center; gap: 3px; }
+  .tabs button { display: flex; align-items: center; gap: 5px; background: transparent; border: none; color: #9e9689; padding: 4px 7px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 11px; transition: background 140ms, color 140ms, padding 140ms; }
   .tabs button:hover { background: rgba(255, 255, 255, 0.1); }
-  .tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; }
+  .tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; padding: 4px 10px; }
+  .tab-count { background: rgba(249, 226, 175, 0.2); color: #f9e2af; font-size: 9px; padding: 0 5px; border-radius: 999px; line-height: 14px; }
+  .tab-count.shelf-cnt { background: rgba(137, 180, 250, 0.2); color: #89b4fa; }
 
   .carousel-viewport { flex: 1; overflow: hidden; min-width: 0; }
-  .carousel-track { display: flex; width: 300%; height: 100%; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .slide { width: calc(100% / 3); min-width: 0; flex-shrink: 0; overflow: hidden; }
-
-  .page-dots { display: flex; flex-direction: column; justify-content: center; gap: 6px; }
-  .page-dots button { width: 6px; height: 6px; padding: 0; border: none; border-radius: 999px; background: rgba(255, 255, 255, 0.25); cursor: pointer; transition: height 180ms, background 150ms; }
-  .page-dots button.active { height: 14px; background: #c7c5d3; }
-
+  .carousel-track { display: flex; width: 500%; height: 100%; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .slide { width: 20%; height: 100%; min-width: 0; flex-shrink: 0; overflow-y: auto; overflow-x: hidden; }
 </style>
