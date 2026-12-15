@@ -1,7 +1,8 @@
 mod models;
 mod platform;
+mod settings;
 
-use models::{AudioBrightnessState, FastOsdState, NotchSnapshot, SystemStats};
+use models::{AudioBrightnessState, ClipItem, FastOsdState, NotchSnapshot, SystemStats, UserSettings};
 use std::process::{Child, Command};
 use std::sync::Mutex;
 use sysinfo::{Components, Disks, Networks, System};
@@ -201,6 +202,51 @@ fn take_screenshot() -> Result<String, String> {
 }
 
 #[tauri::command]
+fn get_settings() -> UserSettings {
+    settings::load_settings()
+}
+
+#[tauri::command]
+fn save_settings(settings: UserSettings) -> Result<(), String> {
+    settings::save_settings(&settings)
+}
+
+#[tauri::command]
+fn copy_clipboard_text(text: String) -> Result<String, String> {
+    platform::copy_text(&text)
+}
+
+#[tauri::command]
+fn copy_clipboard_data(mime: String, data_b64: String) -> Result<String, String> {
+    platform::copy_bytes_base64(&mime, &data_b64)
+}
+
+#[tauri::command]
+fn copy_clipboard_path(path: String) -> Result<String, String> {
+    platform::copy_file_path(&path)
+}
+
+#[tauri::command]
+fn list_clipboard() -> Vec<ClipItem> {
+    platform::list_clipboard(25)
+}
+
+#[tauri::command]
+fn activate_clipboard_item(id: String) -> Result<(), String> {
+    platform::activate_clipboard_item(&id)
+}
+
+#[tauri::command]
+fn clear_clipboard_history() -> Result<(), String> {
+    platform::clear_clipboard_history()
+}
+
+#[tauri::command]
+fn power_action(action: String) -> Result<(), String> {
+    platform::power_action(&action)
+}
+
+#[tauri::command]
 fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) {
     if let Some(window) = app.get_webview_window("notch") {
         platform::set_expanded(&window, expanded);
@@ -223,6 +269,7 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("notch") {
                 platform::configure_notch_window(&window);
             }
+            platform::start_notification_listener(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -239,6 +286,15 @@ pub fn run() {
             media_action,
             media_seek,
             take_screenshot,
+            get_settings,
+            save_settings,
+            copy_clipboard_text,
+            copy_clipboard_data,
+            copy_clipboard_path,
+            list_clipboard,
+            activate_clipboard_item,
+            clear_clipboard_history,
+            power_action,
             set_notch_expanded
         ])
         .run(tauri::generate_context!())

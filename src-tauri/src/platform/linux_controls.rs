@@ -149,11 +149,16 @@ pub fn get_connectivity() -> ConnectivityState {
         .filter(|p| matches!(p.as_str(), "balanced" | "performance" | "power-saver"))
         .unwrap_or_else(|| "balanced".to_string());
 
+    let dark_mode = run_cmd("gsettings", &["get", "org.gnome.desktop.interface", "color-scheme"])
+        .map(|s| !s.contains("prefer-light"))
+        .unwrap_or(true);
+
     ConnectivityState {
         wifi_ssid,
         bt_on,
         bt_device,
         power_profile,
+        dark_mode,
     }
 }
 

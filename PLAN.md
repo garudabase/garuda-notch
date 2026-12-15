@@ -13,13 +13,13 @@
 - [ ] **macOS:** `NSPanel` (`nonactivatingPanel`, `canJoinAllSpaces`, sit above menu bar / physical notch)
 - [ ] **Windows:** Win32 `WS_EX_TOPMOST` + `WS_EX_TOOLWINDOW` + optional `SHAppBarMessage`
 
-## Phase 3: System Controls & Privacy Adapters
-- [ ] **Audio & Brightness:** PipeWire/PulseAudio + `brightnessctl` (Linux), WASAPI + WMI/MonitorConfig (Windows), CoreAudio + DisplayServices (macOS)
-- [ ] **Media (MPRIS / SMTC / MediaRemote):** Now Playing banner + interactive seek bar
-- [ ] **Privacy:** Mic & Camera active detection + per-app listing
-- [ ] **Notifications:** D-Bus (Linux), Toast listener (Windows), UNUserNotificationCenter/observer (macOS)
+## Phase 3: System Controls & Privacy Adapters 🚧
+- [x] **Audio & Brightness:** PipeWire/WirePlumber + `brightnessctl` (Linux); pending WASAPI/MonitorConfig (Windows) & CoreAudio/DisplayServices (macOS)
+- [x] **Media (MPRIS):** Now Playing banner, compact pill OSD + interactive seek bar (Linux); pending SMTC (Windows) & MediaRemote (macOS)
+- [x] **Privacy:** Mic & Camera active detection + per-app listing (Linux)
+- [x] **Notifications:** Real-time D-Bus `org.freedesktop.Notifications` listener + pill OSD (Linux); pending Toast (Windows) & UNUserNotificationCenter (macOS)
 
-## Phase 4: Polish, Drag & Drop, & Release
-- [ ] Full image & file Drag & Drop to native clipboard (`tauri-plugin-clipboard-manager` or native Rust)
-- [ ] Persistent user settings (`Black` / `Theme` / `Glass`, auto-start, monitor selection)
+## Phase 4: Polish, Drag & Drop, & Release 🚧
+- [x] Full text, image & file Drag & Drop to native clipboard (`wl-copy`) + `cliphist` history & Power Session menu (Linux)
+- [x] Persistent user settings (`Black` / `Theme`, `DND` in `~/.config/garuda-notch/settings.json`)
 - [ ] GitHub Actions CI matrix builds (`.AppImage`/`.deb`, `.msi`/`.exe`, `.dmg`) for `garudabase/garuda-notch`

@@ -1,16 +1,20 @@
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
+mod linux_clipboard_power;
+#[cfg(target_os = "linux")]
 mod linux_controls;
+#[cfg(target_os = "linux")]
+mod linux_notify;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
-use crate::models::{ConnectivityState, MediaState, PrivacyState};
+use crate::models::{ClipItem, ConnectivityState, MediaState, PrivacyState};
 #[cfg(not(target_os = "linux"))]
 use tauri::{LogicalSize, PhysicalPosition, Size};
-use tauri::WebviewWindow;
+use tauri::{AppHandle, WebviewWindow};
 
 pub const COMPACT_WIDTH: f64 = 280.0;
 pub const COMPACT_HEIGHT: f64 = 44.0;
@@ -125,6 +129,7 @@ pub fn get_connectivity() -> ConnectivityState {
         bt_on: false,
         bt_device: String::new(),
         power_profile: "balanced".to_string(),
+        dark_mode: true,
     }
 }
 
@@ -191,4 +196,78 @@ pub fn toggle_dark_mode(dark: bool) -> Result<(), String> {
     return linux_controls::toggle_dark_mode(dark);
     #[cfg(not(target_os = "linux"))]
     Ok(())
+}
+
+pub fn start_notification_listener(app: AppHandle) {
+    #[cfg(target_os = "linux")]
+    linux_notify::start_notification_listener(app);
+    #[cfg(not(target_os = "linux"))]
+    let _ = app;
+}
+
+pub fn copy_text(text: &str) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::copy_text(text);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = text;
+        Ok("Text Copied!".to_string())
+    }
+}
+
+pub fn copy_bytes_base64(mime: &str, data_b64: &str) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::copy_bytes_base64(mime, data_b64);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (mime, data_b64);
+        Ok("File Copied!".to_string())
+    }
+}
+
+pub fn copy_file_path(path_or_uri: &str) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::copy_file_path(path_or_uri);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path_or_uri;
+        Ok("File Copied!".to_string())
+    }
+}
+
+pub fn list_clipboard(limit: usize) -> Vec<ClipItem> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::list_clipboard(limit);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = limit;
+        Vec::new()
+    }
+}
+
+pub fn activate_clipboard_item(id: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::activate_clipboard_item(id);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
+        Ok(())
+    }
+}
+
+pub fn clear_clipboard_history() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::clear_clipboard_history();
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn power_action(action: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::power_action(action);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = action;
+        Ok(())
+    }
 }

@@ -2,7 +2,16 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { listen } from "@tauri-apps/api/event";
-  import { safeInvoke, type FastOsdState, type NotchSnapshot, type SystemStats } from "./lib/ipc";
+  import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
+  import {
+    copyDroppedData,
+    safeInvoke,
+    type FastOsdState,
+    type NotchSnapshot,
+    type NotifPayload,
+    type SystemStats,
+    type UserSettings,
+  } from "./lib/ipc";
   import Icon from "./lib/components/Icon.svelte";
   import NotchShape from "./lib/components/NotchShape.svelte";
   import CalendarCard from "./lib/components/CalendarCard.svelte";
@@ -17,7 +26,7 @@
   let notchStyle = $state<"black" | "theme">("black");
   let dropActive = $state(false);
   let bannerText = $state("");
-  let bannerIcon = $state<"clip" | "volume" | "muted" | "brightness" | "privacy">("clip");
+  let bannerIcon = $state<"clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media">("clip");
   let bannerColor = $state("#a6e3a1");
   let bannerValue = $state<number | null>(null);
   let bannerGradient = $state("");
@@ -52,9 +61,11 @@
   let camApps = $state<string[]>([]);
   let timerSeconds = $state(0);
   let dnd = $state(false);
-  let notifications = $state<NotifItem[]>([
-    { id: 1, app: "GarudaNotch", summary: "UI Preview Ready", body: "Hover, scroll, or drag text here", time: "10:15" },
-  ]);
+  let notifications = $state<NotifItem[]>([]);
+  let dropCooldownUntil = 0;
+  let mediaInit = false;
+  let prevTrackKey = "";
+  let prevMediaPlaying = false;
 
   const fillColor = $derived(notchStyle === "black" ? "#000000" : "#141314");
   const strokeColor = $derived(
@@ -75,7 +86,7 @@
   function showBanner(
     msg: string,
     ms = 2200,
-    icon: "clip" | "volume" | "muted" | "brightness" | "privacy" = "clip",
+    icon: "clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media" = "clip",
     color = "#a6e3a1",
     value: number | null = null,
     gradient = "",
@@ -143,6 +154,12 @@
     dateStr = now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
   }
 
+  function persistSettings() {
+    void safeInvoke("save_settings", {
+      settings: { notch_style: notchStyle, dnd } satisfies UserSettings,
+    });
+  }
+
   async function refreshStats() {
     const snap = await safeInvoke<NotchSnapshot>("get_notch_snapshot");
     if (!snap) return;
@@ -154,6 +171,7 @@
     btOn = snap.connectivity.bt_on;
     btDevice = snap.connectivity.bt_device;
     powerProfile = snap.connectivity.power_profile;
+    darkMode = snap.connectivity.dark_mode;
     mediaTitle = snap.media.title;
     mediaArtist = snap.media.artist;
     mediaPlaying = snap.media.playing;
@@ -161,6 +179,23 @@
     micApps = snap.privacy.mic_apps;
     camApps = snap.privacy.cam_apps;
     caffeine = snap.caffeine;
+
+    const trackKey = `${snap.media.title}|${snap.media.artist}`;
+    if (!mediaInit) {
+      prevTrackKey = trackKey;
+      prevMediaPlaying = snap.media.playing;
+      mediaInit = true;
+      return;
+    }
+    const trackChanged = snap.media.has_player && snap.media.playing && (trackKey !== prevTrackKey || !prevMediaPlaying);
+    prevTrackKey = trackKey;
+    prevMediaPlaying = snap.media.playing;
+    if (trackChanged && !hovered && !dnd) {
+      const label = snap.media.artist && snap.media.artist !== "Unknown Artist"
+        ? `${snap.media.title} — ${snap.media.artist}`
+        : snap.media.title;
+      showBanner(label, 2600, "media", "#fab387");
+    }
   }
 
   async function setExpanded(next: boolean) {
@@ -173,7 +208,7 @@
 
   function handleMouseEnter() {
     if (leaveTimer) clearTimeout(leaveTimer);
-    if (!dropActive && !bannerText) void setExpanded(true);
+    if (!dropActive && !bannerText && Date.now() > dropCooldownUntil) void setExpanded(true);
   }
 
   function handleMouseLeave() {
@@ -211,16 +246,33 @@
   async function handleDrop(e: DragEvent) {
     e.preventDefault();
     dropActive = false;
+    dropCooldownUntil = Date.now() + 700;
     void setExpanded(false);
-    const text = e.dataTransfer?.getData("text/plain");
-    if (text) {
-      await navigator.clipboard.writeText(text).catch(() => {});
-      showBanner("Text Copied!", 2500);
+    const label = await copyDroppedData(e.dataTransfer);
+    if (label) showBanner(label, 2400, "clip", "#a6e3a1");
+  }
+
+  function handleIncomingNotif(payload: NotifPayload) {
+    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    notifications = [
+      { id: payload.id, app: payload.app, summary: payload.summary, body: payload.body, time: nowTime },
+      ...notifications,
+    ].slice(0, 30);
+    if (!dnd && !hovered) {
+      const preview = payload.summary
+        ? payload.body ? `${payload.summary} · ${payload.body}` : payload.summary
+        : payload.body;
+      showBanner(preview || payload.app, 2800, "bell", "#f9e2af");
     }
   }
 
   onMount(() => {
     updateClock();
+    void safeInvoke<UserSettings>("get_settings").then((saved) => {
+      if (!saved) return;
+      notchStyle = saved.notch_style === "theme" ? "theme" : "black";
+      dnd = saved.dnd;
+    });
     void refreshStats();
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") forceCollapse(); };
     const onVisibility = () => { if (document.hidden) forceCollapse(); };
@@ -229,6 +281,27 @@
     window.addEventListener("blur", forceCollapse);
     window.addEventListener("keydown", onKeyDown);
     const unlistenLeave = listen("notch://pointer-left", () => handleMouseLeave());
+    const unlistenNotif = listen<NotifPayload>("notch://notification", (ev) => handleIncomingNotif(ev.payload));
+    let unlistenDrag: Promise<() => void> | null = null;
+    try {
+      unlistenDrag = getCurrentWebviewWindow().onDragDropEvent(async (ev) => {
+        if (ev.payload.type === "enter" || ev.payload.type === "over") {
+          dropActive = true;
+          void setExpanded(false);
+        } else if (ev.payload.type === "leave") {
+          dropActive = false;
+        } else if (ev.payload.type === "drop") {
+          dropActive = false;
+          dropCooldownUntil = Date.now() + 700;
+          void setExpanded(false);
+          const firstPath = ev.payload.paths[0];
+          if (firstPath) {
+            const label = await safeInvoke<string>("copy_clipboard_path", { path: firstPath });
+            showBanner(label ?? "File Copied!", 2400, "clip", "#a6e3a1");
+          }
+        }
+      });
+    } catch {}
     const cId = setInterval(() => {
       updateClock();
       if (timerSeconds > 0) timerSeconds--;
@@ -241,6 +314,8 @@
       clearInterval(sId);
       clearInterval(oId);
       void unlistenLeave.then((fn) => fn());
+      void unlistenNotif.then((fn) => fn());
+      if (unlistenDrag) void unlistenDrag.then((fn) => fn());
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("blur", forceCollapse);
@@ -271,7 +346,7 @@
               <div class="osd-fill" style:width={`${bannerValue}%`} style:background={bannerGradient}></div>
             </div>
           {/if}
-          <span>{bannerText}</span>
+          <span class="osd-text">{bannerText}</span>
         </div>
       {:else if !hovered}
         <div class="compact-row">
@@ -288,7 +363,7 @@
               <span>{dateStr} • {timeStr}</span>
               <div class="header-actions">
                 <button class="pill-btn icon-inline" onclick={cycleTimer}><Icon name="timer" size={10} /> {timerSeconds > 0 ? timerText : "Timer"}</button>
-                <button class="pill-btn icon-inline" onclick={() => (notchStyle = notchStyle === "black" ? "theme" : "black")}><Icon name="palette" size={10} /> {notchStyle}</button>
+                <button class="pill-btn icon-inline" onclick={() => { notchStyle = notchStyle === "black" ? "theme" : "black"; persistSettings(); }}><Icon name="palette" size={10} /> {notchStyle}</button>
               </div>
             </header>
 
@@ -355,9 +430,18 @@
                         caffeine = next ?? !caffeine;
                       }}
                       onToggleDark={() => { darkMode = !darkMode; void safeInvoke("toggle_dark_mode", { dark: darkMode }); }}
-                      onActionToast={(msg) => {
-                        if (msg === "Screenshot Ready") void safeInvoke("take_screenshot");
-                        showBanner(msg, 1500);
+                      onActionToast={async (msg) => {
+                        if (msg.startsWith("Screenshot")) {
+                          dropCooldownUntil = Date.now() + 1800;
+                          await setExpanded(false);
+                          await new Promise((r) => setTimeout(r, 190));
+                          await safeInvoke("take_screenshot");
+                          showBanner("Screenshot Saved!", 1800, "clip", "#94e2d5");
+                          return;
+                        }
+                        dropCooldownUntil = Date.now() + 1600;
+                        void setExpanded(false);
+                        showBanner(msg, 1600);
                       }}
                     />
                   </div>
@@ -370,7 +454,7 @@
               <NotificationsPage
                 items={notifications}
                 {dnd}
-                onToggleDnd={() => (dnd = !dnd)}
+                onToggleDnd={() => { dnd = !dnd; persistSettings(); }}
                 onClearAll={() => (notifications = [])}
                 onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
                 onActivate={(item) => { notifications = notifications.filter((n) => n.id !== item.id); void setExpanded(false); }}
@@ -397,6 +481,7 @@
   .compact-row { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; line-height: 20px; min-width: 56px; animation: fadeIn 150ms ease-out; }
   .osd-bar { width: 72px; height: 5px; background: rgba(255, 255, 255, 0.2); border-radius: 999px; overflow: hidden; }
   .osd-fill { height: 100%; border-radius: 999px; transition: width 120ms ease-out; }
+  .osd-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .pill-badge {
     display: inline-flex; align-items: center; gap: 3px;
     padding: 1px 6px; border-radius: 999px; font-size: 10px; line-height: 14px; font-weight: 700;

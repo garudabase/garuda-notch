@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Clone)]
 pub struct SystemStats {
@@ -38,6 +38,7 @@ pub struct ConnectivityState {
     pub bt_on: bool,
     pub bt_device: String,
     pub power_profile: String,
+    pub dark_mode: bool,
 }
 
 #[derive(Serialize, Clone)]
@@ -63,4 +64,34 @@ pub struct NotchSnapshot {
     pub media: MediaState,
     pub privacy: PrivacyState,
     pub caffeine: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct UserSettings {
+    pub notch_style: String,
+    pub dnd: bool,
+}
+
+impl Default for UserSettings {
+    fn default() -> Self {
+        Self {
+            notch_style: "black".to_string(),
+            dnd: false,
+        }
+    }
+}
+
+#[derive(Serialize, Clone)]
+pub struct NotifPayload {
+    pub id: u64,
+    pub app: String,
+    pub summary: String,
+    pub body: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct ClipItem {
+    pub id: String,
+    pub preview: String,
+    pub is_binary: bool,
 }
