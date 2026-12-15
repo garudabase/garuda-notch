@@ -117,17 +117,27 @@
     onChange(items.filter((i) => i.id !== id));
   }
 
+  function shiftDay(delta: number) {
+    const [y, m, d] = selectedDate.split("-").map(Number);
+    const next = new Date(y, (m || 1) - 1, (d || 1) + delta);
+    slideDir = delta > 0 ? "next" : "prev";
+    selectedDate = fmtDate(next.getFullYear(), next.getMonth(), next.getDate());
+    viewYear = next.getFullYear();
+    viewMonth = next.getMonth();
+  }
+
   function handleWheel(e: WheelEvent) {
     const isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
     const now = Date.now();
     if (now - lastSwipe < 220) return;
 
-    if (isHoriz && page === 0) {
+    if (isHoriz) {
       e.preventDefault();
       const dx = e.shiftKey ? e.deltaY : e.deltaX;
       if (dx === 0) return;
       lastSwipe = now;
-      if (dx > 0) nextMonth();
+      if (page === 1) shiftDay(dx > 0 ? 1 : -1);
+      else if (dx > 0) nextMonth();
       else prevMonth();
       return;
     }
@@ -154,7 +164,9 @@
     <button class:active={page === 1} onclick={() => (page = 1)} aria-label="Agenda">
       <Icon name="agenda" size={12} />{#if page === 1}<span>Agenda</span>{/if}
     </button>
-    {#if page === 1}<span class="sel-date">{selectedLabel}</span>{/if}
+    {#if page === 1 && selectedDate !== fmtDate(today.getFullYear(), today.getMonth(), today.getDate())}
+      <button class="today-btn" onclick={() => { const t = new Date(); selectedDate = fmtDate(t.getFullYear(), t.getMonth(), t.getDate()); }}>Today</button>
+    {/if}
   </nav>
 
   {#if page === 0}
@@ -190,13 +202,25 @@
     </div>
   {:else}
     <div class="agenda-wrap">
+      <div class="cal-nav">
+        <button onclick={() => shiftDay(-1)} aria-label="Previous day">‹</button>
+        <span>{selectedLabel}</span>
+        <button onclick={() => shiftDay(1)} aria-label="Next day">›</button>
+      </div>
+
       <form class="add-row" onsubmit={addItem}>
         <input class="time-in" type="time" bind:value={newTime} aria-label="Time" />
         <input class="title-in" type="text" placeholder="Add agenda..." bind:value={newTitle} aria-label="Agenda title" />
         <button class="add-btn" type="submit" aria-label="Add">+</button>
       </form>
 
-      <div class="agenda-items" onwheel={(e) => e.stopPropagation()}>
+      {#key selectedDate}
+      <div
+        class="agenda-items"
+        class:from-right={slideDir === "next"}
+        class:from-left={slideDir === "prev"}
+        onwheel={(e) => { if (Math.abs(e.deltaY) > Math.abs(e.deltaX) && !e.shiftKey) e.stopPropagation(); }}
+      >
         {#if dayItems.length === 0}
           <div class="empty">No events for {selectedLabel}</div>
         {:else}
@@ -214,6 +238,7 @@
           {/each}
         {/if}
       </div>
+      {/key}
     </div>
   {/if}
 </section>
@@ -232,7 +257,7 @@
   }
   .cal-tabs button:hover { background: rgba(255, 255, 255, 0.1); }
   .cal-tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; }
-  .sel-date { margin-left: auto; font-size: 9px; color: #9e9689; white-space: nowrap; }
+  .cal-tabs button.today-btn { margin-left: auto; padding: 2px 7px; font-size: 9px; color: #89b4fa; background: rgba(137, 180, 250, 0.14); }
 
   .cal-body, .agenda-wrap { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; animation: slideUp 170ms cubic-bezier(0.22, 1, 0.36, 1); }
   @keyframes slideUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
@@ -242,8 +267,8 @@
   .cal-nav button:hover { background: rgba(255, 255, 255, 0.14); }
   .cal-viewport { overflow: hidden; }
   .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; font-size: 10px; }
-  .cal-grid.from-right { animation: slideFromRight 170ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .cal-grid.from-left { animation: slideFromLeft 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .cal-grid.from-right, .agenda-items.from-right { animation: slideFromRight 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .cal-grid.from-left, .agenda-items.from-left { animation: slideFromLeft 170ms cubic-bezier(0.22, 1, 0.36, 1); }
   @keyframes slideFromRight { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: translateX(0); } }
   @keyframes slideFromLeft { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: translateX(0); } }
 
