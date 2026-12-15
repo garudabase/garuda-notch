@@ -7,6 +7,8 @@ use tauri::{Emitter, WebviewWindow};
 
 const LAYER_TOP: c_int = 2;
 const EDGE_TOP: c_int = 2;
+const KEYBOARD_NONE: c_int = 0;
+const KEYBOARD_ON_DEMAND: c_int = 2;
 
 extern "C" {
     fn gtk_layer_is_supported() -> c_int;
@@ -15,6 +17,7 @@ extern "C" {
     fn gtk_layer_set_anchor(window: *mut c_void, edge: c_int, anchor_to_edge: c_int);
     fn gtk_layer_set_exclusive_zone(window: *mut c_void, exclusive_zone: c_int);
     fn gtk_layer_set_namespace(window: *mut c_void, name_space: *const c_char);
+    fn gtk_layer_set_keyboard_mode(window: *mut c_void, mode: c_int);
 }
 
 fn apply_input_region(win: &gtk::Window, expanded: bool) {
@@ -46,6 +49,7 @@ pub fn apply_native_hints(window: &WebviewWindow) {
                 gtk_layer_set_layer(ptr, LAYER_TOP);
                 gtk_layer_set_anchor(ptr, EDGE_TOP, 1);
                 gtk_layer_set_exclusive_zone(ptr, 34);
+                gtk_layer_set_keyboard_mode(ptr, KEYBOARD_NONE);
                 if let Ok(ns) = CString::new("garuda-notch") {
                     gtk_layer_set_namespace(ptr, ns.as_ptr());
                 }
@@ -68,10 +72,17 @@ pub fn apply_native_hints(window: &WebviewWindow) {
     }
 }
 
-/// Updates Wayland input pass-through region without resizing the layer-shell surface.
+/// Updates Wayland input pass-through region and on-demand keyboard focus without resizing.
 pub fn set_input_expanded(window: &WebviewWindow, expanded: bool) {
     if let Ok(gtk_win) = window.gtk_window() {
         let win: &gtk::Window = gtk_win.upcast_ref();
         apply_input_region(win, expanded);
+        let stash = ToGlibPtr::<*mut gtk::ffi::GtkWindow>::to_glib_none(win);
+        let ptr: *mut c_void = stash.0 as *mut c_void;
+        unsafe {
+            if gtk_layer_is_supported() != 0 {
+                gtk_layer_set_keyboard_mode(ptr, if expanded { KEYBOARD_ON_DEMAND } else { KEYBOARD_NONE });
+            }
+        }
     }
 }

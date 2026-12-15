@@ -6,6 +6,7 @@
   import {
     copyDroppedData,
     safeInvoke,
+    type AgendaItem,
     type FastOsdState,
     type NotchSnapshot,
     type NotifPayload,
@@ -26,7 +27,7 @@
   let notchStyle = $state<"black" | "theme">("black");
   let dropActive = $state(false);
   let bannerText = $state("");
-  let bannerIcon = $state<"clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media">("clip");
+  let bannerIcon = $state<"clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media" | "cam" | "mic">("clip");
   let bannerColor = $state("#a6e3a1");
   let bannerValue = $state<number | null>(null);
   let bannerGradient = $state("");
@@ -36,8 +37,10 @@
   let timeStr = $state("");
   let dateStr = $state("");
   let leaveTimer: ReturnType<typeof setTimeout> | undefined;
+  let enterTimer: ReturnType<typeof setTimeout> | undefined;
   let bannerTimer: ReturnType<typeof setTimeout> | undefined;
   let lastSwipe = 0;
+  let compactWheelAccum = 0;
 
   let stats = $state<SystemStats>({
     cpu_percent: 4, cpu_temp: 54, cpu_name: "Ryzen 7 5800H",
@@ -66,10 +69,15 @@
   let timerSeconds = $state(0);
   let dnd = $state(false);
   let notifications = $state<NotifItem[]>([]);
+  let agendaItems = $state<AgendaItem[]>([]);
+  const firedReminders = new Set<string>();
   let dropCooldownUntil = 0;
   let mediaInit = false;
   let prevTrackKey = "";
   let prevMediaPlaying = false;
+  let privacyInit = false;
+  let prevCamCount = 0;
+  let prevMicCount = 0;
 
   const fillColor = $derived(notchStyle === "black" ? "#000000" : "#141314");
   const strokeColor = $derived(
@@ -90,7 +98,7 @@
   function showBanner(
     msg: string,
     ms = 2200,
-    icon: "clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media" = "clip",
+    icon: "clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media" | "cam" | "mic" = "clip",
     color = "#a6e3a1",
     value: number | null = null,
     gradient = "",
@@ -183,8 +191,20 @@
     mediaArt = snap.media.art_url;
     mediaPlaying = snap.media.playing;
     mediaProgress = snap.media.progress;
-    micApps = snap.privacy.mic_apps;
-    camApps = snap.privacy.cam_apps;
+    const nextMic = snap.privacy.mic_apps;
+    const nextCam = snap.privacy.cam_apps;
+    if (privacyInit && !hovered) {
+      if (nextCam.length > prevCamCount && nextCam[0]) {
+        showBanner(`Camera: ${nextCam[0]}`, 2200, "cam", "#a6e3a1");
+      } else if (nextMic.length > prevMicCount && nextMic[0]) {
+        showBanner(`Mic: ${nextMic[0]}`, 2200, "mic", "#fab387");
+      }
+    }
+    prevCamCount = nextCam.length;
+    prevMicCount = nextMic.length;
+    privacyInit = true;
+    micApps = nextMic;
+    camApps = nextCam;
     caffeine = snap.caffeine;
 
     const trackKey = `${snap.media.title}|${snap.media.artist}`;
@@ -230,17 +250,91 @@
 
   function handleMouseEnter() {
     if (leaveTimer) clearTimeout(leaveTimer);
-    if (!dropActive && !bannerText && Date.now() > dropCooldownUntil) void setExpanded(true);
+    if (enterTimer) clearTimeout(enterTimer);
+    if (!dropActive && !bannerText && Date.now() > dropCooldownUntil) {
+      enterTimer = setTimeout(() => {
+        if (!dropActive && !bannerText && Date.now() > dropCooldownUntil) {
+          void setExpanded(true);
+        }
+      }, 130);
+    }
   }
 
   function handleMouseLeave() {
+    if (enterTimer) clearTimeout(enterTimer);
     if (leaveTimer) clearTimeout(leaveTimer);
     leaveTimer = setTimeout(() => void setExpanded(false), 150);
   }
 
   function forceCollapse() {
+    if (enterTimer) clearTimeout(enterTimer);
     if (leaveTimer) clearTimeout(leaveTimer);
     void setExpanded(false);
+  }
+
+  function handleCompactAuxClick(e: MouseEvent) {
+    if (e.button !== 1 || hovered) return;
+    e.preventDefault();
+    if (enterTimer) clearTimeout(enterTimer);
+    dropCooldownUntil = Date.now() + 1200;
+    mediaPlaying = !mediaPlaying;
+    void safeInvoke("media_action", { action: "play-pause" });
+    showBanner(mediaPlaying ? "Playing" : "Paused", 1200, "media", "#f5c2e7", null, "", mediaArt);
+  }
+
+  function handleCompactWheel(e: WheelEvent) {
+    if (hovered) return;
+    e.preventDefault();
+    if (enterTimer) clearTimeout(enterTimer);
+    dropCooldownUntil = Date.now() + 950;
+    const isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
+    if (isHoriz) {
+      const now = Date.now();
+      if (now - lastSwipe < 260) return;
+      lastSwipe = now;
+      const d = e.shiftKey ? e.deltaY : e.deltaX;
+      void safeInvoke("media_action", { action: d > 0 ? "next" : "prev" });
+      showBanner(d > 0 ? "Next Track" : "Previous Track", 1100, "media", "#fab387");
+      return;
+    }
+    const raw = -e.deltaY;
+    compactWheelAccum += e.deltaMode === 1 ? raw * 24 : raw;
+    if (Math.abs(compactWheelAccum) < 22) return;
+    const steps = Math.max(-3, Math.min(3, Math.trunc(compactWheelAccum / 22)));
+    compactWheelAccum -= steps * 22;
+    const nextVol = Math.max(0, Math.min(100, volume + steps * 2));
+    if (nextVol !== volume) {
+      volume = nextVol;
+      muted = false;
+      void safeInvoke("set_volume", { volume: nextVol });
+    }
+    showBanner(`${volume}%`, 1400, "volume", "#f5c2e7", volume, "linear-gradient(90deg, #f5c2e7, #cba6f7)");
+  }
+
+  function openJump(targetPage: 0 | 1, tab: 0 | 1 | 2 = 0) {
+    if (enterTimer) clearTimeout(enterTimer);
+    bannerText = "";
+    rightPage = targetPage;
+    sysTab = tab;
+    void setExpanded(true);
+  }
+
+  function checkAgendaReminders() {
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+    for (const item of agendaItems) {
+      if (item.done || item.date !== todayKey || item.time !== timeStr) continue;
+      const rKey = `${item.id}@${item.date}@${item.time}`;
+      if (firedReminders.has(rKey)) continue;
+      firedReminders.add(rKey);
+      handleIncomingNotif({
+        id: Date.now(),
+        app: "Agenda",
+        icon: "",
+        summary: item.title,
+        body: `Scheduled for ${item.time}`,
+      });
+    }
   }
 
   function handleRightWheel(e: WheelEvent) {
@@ -299,11 +393,16 @@
       notchStyle = saved.notch_style === "theme" ? "theme" : "black";
       dnd = saved.dnd;
     });
+    void safeInvoke<AgendaItem[]>("get_agenda").then((saved) => {
+      if (saved) agendaItems = saved;
+    });
     void refreshStats();
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === "Escape") forceCollapse(); };
     const onVisibility = () => { if (document.hidden) forceCollapse(); };
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
     document.addEventListener("mouseleave", handleMouseLeave);
     document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("blur", forceCollapse);
     window.addEventListener("keydown", onKeyDown);
     const unlistenLeave = listen("notch://pointer-left", () => handleMouseLeave());
@@ -332,6 +431,7 @@
     } catch {}
     const cId = setInterval(() => {
       updateClock();
+      checkAgendaReminders();
       if (timerSeconds > 0) timerSeconds--;
     }, 1000);
     const sId = setInterval(() => void refreshStats(), 2000);
@@ -346,6 +446,7 @@
       if (unlistenDrag) void unlistenDrag.then((fn) => fn());
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("contextmenu", onContextMenu);
       window.removeEventListener("blur", forceCollapse);
       window.removeEventListener("keydown", onKeyDown);
     };
@@ -359,6 +460,8 @@
     onmouseenter={handleMouseEnter}
     onmouseleave={handleMouseLeave}
     onpointerleave={handleMouseLeave}
+    onmousedown={handleCompactAuxClick}
+    onwheel={handleCompactWheel}
     ondragover={(e) => { e.preventDefault(); dropActive = true; void setExpanded(false); }}
     ondragleave={() => (dropActive = false)}
     ondrop={handleDrop}
@@ -383,22 +486,42 @@
       {:else if !hovered}
         <div class="compact-row">
           <span>{timeStr}</span>
+          {#if camApps.length > 0}
+            <button type="button" class="pill-badge cam-badge" title={`Camera: ${camApps.join(", ")}`} onclick={() => openJump(0, 2)}>
+              <Icon name="cam" size={10} />
+            </button>
+          {/if}
+          {#if micApps.length > 0}
+            <button type="button" class="pill-badge mic-badge" title={`Mic: ${micApps.join(", ")}`} onclick={() => openJump(0, 2)}>
+              <Icon name="mic" size={10} />
+            </button>
+          {/if}
           {#if mediaPlaying}
-            <span class="pill-badge music-badge">
+            <button type="button" class="pill-badge music-badge" onclick={() => openJump(0, 0)}>
               {#if mediaArt}
                 <img class="mini-art" src={mediaArt} alt="" />
               {:else}
                 <Icon name="media" size={10} />
               {/if}
               <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-            </span>
+            </button>
           {/if}
           {#if timerSeconds > 0}<span class="pill-badge timer-badge"><Icon name="timer" size={10} /> {timerText}</span>{/if}
-          {#if notifications.length > 0}<span class="pill-badge notif-badge"><Icon name="bell" size={10} /> {notifications.length}</span>{/if}
+          {#if notifications.length > 0}
+            <button type="button" class="pill-badge notif-badge" onclick={() => openJump(1, 0)}>
+              <Icon name="bell" size={10} /> {notifications.length}
+            </button>
+          {/if}
         </div>
       {:else}
         <div class="dashboard">
-          <CalendarCard />
+          <CalendarCard
+            items={agendaItems}
+            onChange={(next) => {
+              agendaItems = next;
+              void safeInvoke("save_agenda", { items: next });
+            }}
+          />
 
           <div class="right-col" onwheel={handleRightWheel}>
             <header class="panel-header">
@@ -504,6 +627,7 @@
                       onMediaPrev={() => { mediaProgress = 0; void safeInvoke("media_action", { action: "prev" }); }}
                       onMediaNext={() => { mediaProgress = 0; void safeInvoke("media_action", { action: "next" }); }}
                       onSeek={(r) => { mediaProgress = r; void safeInvoke("media_seek", { ratio: r }); }}
+                      onRefresh={() => void refreshStats()}
                     />
                   </div>
                   <div class="slide">
@@ -583,8 +707,10 @@
   .osd-img { width: 15px; height: 15px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
   .pill-badge {
     display: inline-flex; align-items: center; gap: 4px;
-    padding: 1px 6px; border-radius: 999px; font-size: 10px; line-height: 14px; font-weight: 700;
+    padding: 1px 6px; border-radius: 999px; font: inherit; font-size: 10px; line-height: 14px; font-weight: 700; cursor: pointer;
   }
+  .cam-badge { background: rgba(166, 227, 161, 0.18); border: 1px solid rgba(166, 227, 161, 0.35); color: #a6e3a1; padding: 1px 5px; }
+  .mic-badge { background: rgba(250, 179, 135, 0.18); border: 1px solid rgba(250, 179, 135, 0.35); color: #fab387; padding: 1px 5px; }
   .music-badge { background: rgba(245, 194, 231, 0.14); border: 1px solid rgba(245, 194, 231, 0.28); color: #f5c2e7; padding: 1px 6px 1px 3px; }
   .mini-art { width: 13px; height: 13px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
   .eq-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; }

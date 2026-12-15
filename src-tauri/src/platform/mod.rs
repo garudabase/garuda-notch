@@ -7,13 +7,15 @@ mod linux_controls;
 #[cfg(target_os = "linux")]
 mod linux_icons;
 #[cfg(target_os = "linux")]
+mod linux_network;
+#[cfg(target_os = "linux")]
 mod linux_notify;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
-use crate::models::{ClipItem, ConnectivityState, MediaState, PrivacyState};
+use crate::models::{BtDevice, ClipItem, ConnectivityState, MediaState, PrivacyState, WifiNetwork};
 #[cfg(not(target_os = "linux"))]
 use tauri::{LogicalSize, PhysicalPosition, Size};
 use tauri::{AppHandle, WebviewWindow};
@@ -282,5 +284,49 @@ pub fn power_action(action: &str) -> Result<(), String> {
     {
         let _ = action;
         Ok(())
+    }
+}
+
+pub fn list_wifi_networks() -> Vec<WifiNetwork> {
+    #[cfg(target_os = "linux")]
+    return linux_network::list_wifi_networks();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+pub fn connect_wifi(ssid: &str, password: &str) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return linux_network::connect_wifi(ssid, password);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (ssid, password);
+        Ok("Connected".to_string())
+    }
+}
+
+pub fn toggle_wifi_radio(enable: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_network::toggle_wifi_radio(enable);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = enable;
+        Ok(())
+    }
+}
+
+pub fn list_bt_devices() -> Vec<BtDevice> {
+    #[cfg(target_os = "linux")]
+    return linux_network::list_bt_devices();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+pub fn toggle_bt_device(mac: &str, connect: bool) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return linux_network::toggle_bt_device(mac, connect);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (mac, connect);
+        Ok("Bluetooth Updated".to_string())
     }
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import NetworkPicker from "./NetworkPicker.svelte";
   import Slider from "./Slider.svelte";
 
   interface Props {
@@ -28,14 +29,17 @@
     onMediaPrev: () => void;
     onMediaNext: () => void;
     onSeek: (ratio: number) => void;
+    onRefresh?: () => void;
   }
 
   let {
     cpuPercent, cpuTemp, cpuName, ramText, diskText, wifiSsid, netSpeed,
     btOn, btDevice, volume, muted, mediaTitle, mediaArtist, mediaArt = "", mediaPlaying,
     mediaProgress, batteryPercent, batteryStatus,
-    onToggleMute, onVolumeChange, onToggleBt, onMediaPlayPause, onMediaPrev, onMediaNext, onSeek,
+    onToggleMute, onVolumeChange, onToggleBt, onMediaPlayPause, onMediaPrev, onMediaNext, onSeek, onRefresh = () => {},
   }: Props = $props();
+
+  let pickerMode = $state<"wifi" | "bt" | null>(null);
 
   function marqueeOnHover(node: HTMLElement) {
     const card = node.closest(".card") ?? node;
@@ -59,6 +63,16 @@
   }
 </script>
 
+{#if pickerMode}
+  <NetworkPicker
+    mode={pickerMode}
+    wifiOn={wifiSsid !== "Disconnected"}
+    {btOn}
+    onBack={() => (pickerMode = null)}
+    onToggleBtPower={onToggleBt}
+    {onRefresh}
+  />
+{:else}
 <div class="sys-wrap">
   <div class="grid-3">
     <div class="card cpu-card">
@@ -76,14 +90,14 @@
       <div class="sub">{diskText}</div>
     </div>
 
-    <div class="card wifi-card">
-      <div class="title wifi-t icon-row"><Icon name="wifi" size={12} /> Wi-Fi</div>
-      <div class="sub">{netSpeed || wifiSsid}</div>
-    </div>
+    <button class="card clickable wifi-card" onclick={() => (pickerMode = "wifi")}>
+      <div class="title wifi-t icon-row"><Icon name="wifi" size={12} /> {wifiSsid}</div>
+      <div class="sub">{netSpeed || "Tap for networks"}</div>
+    </button>
 
-    <button class="card clickable bt-card" onclick={onToggleBt}>
+    <button class="card clickable bt-card" onclick={() => (pickerMode = "bt")}>
       <div class="title bt-t icon-row" class:accent={btOn}><Icon name="bluetooth" size={12} /> Bluetooth</div>
-      <div class="sub">{!btOn ? "Off" : btDevice || "On"}</div>
+      <div class="sub">{!btOn ? "Off • Tap" : btDevice || "On • Tap"}</div>
     </button>
 
     <div class="card vol-card">
@@ -138,6 +152,7 @@
     </div>
   </div>
 </div>
+{/if}
 
 <style>
   .sys-wrap { display: flex; flex-direction: column; gap: 8px; width: 100%; min-width: 0; }

@@ -1,27 +1,56 @@
 <script lang="ts">
+  import type { AgendaItem } from "../ipc";
+  import Icon from "./Icon.svelte";
+
+  interface Props {
+    items: AgendaItem[];
+    onChange: (next: AgendaItem[]) => void;
+  }
+
+  let { items, onChange }: Props = $props();
+
   const MONTHS = [
     "January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December",
   ];
+  const SHORT_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
   const WEEKDAYS = ["M", "T", "W", "T", "F", "S", "S"];
-  const AGENDA_MOCK = [
-    { time: "09:30", title: "Daily Standup", tag: "Work", color: "#89b4fa" },
-    { time: "13:00", title: "UI/UX Polish", tag: "Design", color: "#cba6f7" },
-    { time: "16:00", title: "Rust IPC Review", tag: "Code", color: "#94e2d5" },
-    { time: "19:30", title: "Evening Break", tag: "Personal", color: "#fab387" },
-  ];
+  const COLORS = ["#89b4fa", "#cba6f7", "#94e2d5", "#fab387", "#f5c2e7", "#a6e3a1"];
 
-  let viewYear = $state(new Date().getFullYear());
-  let viewMonth = $state(new Date().getMonth());
+  function fmtDate(y: number, m: number, d: number): string {
+    return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+  }
+
+  const today = new Date();
+  let viewYear = $state(today.getFullYear());
+  let viewMonth = $state(today.getMonth());
+  let selectedDate = $state(fmtDate(today.getFullYear(), today.getMonth(), today.getDate()));
   let page = $state<0 | 1>(0);
   let slideDir = $state<"next" | "prev">("next");
+  let newTime = $state("09:00");
+  let newTitle = $state("");
   let lastSwipe = 0;
 
   interface DayCell {
     day: number;
+    dateKey: string;
     inMonth: boolean;
     isToday: boolean;
+    hasAgenda: boolean;
   }
+
+  const agendaDates = $derived(new Set(items.map((i) => i.date)));
+  const dayItems = $derived(
+    items
+      .filter((i) => i.date === selectedDate)
+      .slice()
+      .sort((a, b) => a.time.localeCompare(b.time)),
+  );
+
+  const selectedLabel = $derived.by(() => {
+    const [y, m, d] = selectedDate.split("-").map(Number);
+    return `${SHORT_MONTHS[(m || 1) - 1]} ${d}, ${y}`;
+  });
 
   const cells = $derived.by((): DayCell[] => {
     const firstDay = new Date(viewYear, viewMonth, 1).getDay();
@@ -32,46 +61,69 @@
     const out: DayCell[] = [];
 
     for (let i = startOffset - 1; i >= 0; i--) {
-      out.push({ day: daysInPrev - i, inMonth: false, isToday: false });
+      const d = daysInPrev - i;
+      const pm = viewMonth === 0 ? 11 : viewMonth - 1;
+      const py = viewMonth === 0 ? viewYear - 1 : viewYear;
+      const key = fmtDate(py, pm, d);
+      out.push({ day: d, dateKey: key, inMonth: false, isToday: false, hasAgenda: agendaDates.has(key) });
     }
     for (let d = 1; d <= daysInMonth; d++) {
       const isToday = viewYear === now.getFullYear() && viewMonth === now.getMonth() && d === now.getDate();
-      out.push({ day: d, inMonth: true, isToday });
+      const key = fmtDate(viewYear, viewMonth, d);
+      out.push({ day: d, dateKey: key, inMonth: true, isToday, hasAgenda: agendaDates.has(key) });
     }
     const rem = 42 - out.length;
     for (let n = 1; n <= rem; n++) {
-      out.push({ day: n, inMonth: false, isToday: false });
+      const nm = viewMonth === 11 ? 0 : viewMonth + 1;
+      const ny = viewMonth === 11 ? viewYear + 1 : viewYear;
+      const key = fmtDate(ny, nm, n);
+      out.push({ day: n, dateKey: key, inMonth: false, isToday: false, hasAgenda: agendaDates.has(key) });
     }
     return out;
   });
 
   function prevMonth() {
     slideDir = "prev";
-    if (viewMonth === 0) {
-      viewMonth = 11;
-      viewYear--;
-    } else {
-      viewMonth--;
-    }
+    if (viewMonth === 0) { viewMonth = 11; viewYear--; } else viewMonth--;
   }
 
   function nextMonth() {
     slideDir = "next";
-    if (viewMonth === 11) {
-      viewMonth = 0;
-      viewYear++;
-    } else {
-      viewMonth++;
-    }
+    if (viewMonth === 11) { viewMonth = 0; viewYear++; } else viewMonth++;
+  }
+
+  function pickDay(cell: DayCell) {
+    selectedDate = cell.dateKey;
+    page = 1;
+  }
+
+  function addItem(e: SubmitEvent) {
+    e.preventDefault();
+    const title = newTitle.trim();
+    if (!title) return;
+    const color = COLORS[items.length % COLORS.length];
+    onChange([
+      ...items,
+      { id: Date.now(), date: selectedDate, time: newTime || "09:00", title, done: false, color },
+    ]);
+    newTitle = "";
+  }
+
+  function toggleDone(id: number) {
+    onChange(items.map((i) => (i.id === id ? { ...i, done: !i.done } : i)));
+  }
+
+  function removeItem(id: number) {
+    onChange(items.filter((i) => i.id !== id));
   }
 
   function handleWheel(e: WheelEvent) {
     const isHoriz = Math.abs(e.deltaX) > Math.abs(e.deltaY) || e.shiftKey;
-    e.preventDefault();
     const now = Date.now();
     if (now - lastSwipe < 220) return;
 
     if (isHoriz && page === 0) {
+      e.preventDefault();
       const dx = e.shiftKey ? e.deltaY : e.deltaX;
       if (dx === 0) return;
       lastSwipe = now;
@@ -81,10 +133,12 @@
     }
 
     if (!isHoriz) {
-      if (e.deltaY > 15 && page === 0) {
+      if (e.deltaY > 18 && page === 0) {
+        e.preventDefault();
         lastSwipe = now;
         page = 1;
-      } else if (e.deltaY < -15 && page === 1) {
+      } else if (e.deltaY < -18 && page === 1 && (e.target as HTMLElement)?.closest(".agenda-items") === null) {
+        e.preventDefault();
         lastSwipe = now;
         page = 0;
       }
@@ -94,7 +148,7 @@
 
 <section class="cal" onwheel={handleWheel} aria-label={page === 0 ? "Calendar" : "Agenda"}>
   <div class="cal-head">
-    <span class="cal-title">{page === 0 ? "Calendar" : "Agenda"}</span>
+    <span class="cal-title">{page === 0 ? "Calendar" : `Agenda • ${selectedLabel}`}</span>
     <div class="cal-dots">
       <button class:active={page === 0} onclick={() => (page = 0)} aria-label="Calendar view"></button>
       <button class:active={page === 1} onclick={() => (page = 1)} aria-label="Agenda view"></button>
@@ -116,184 +170,113 @@
               <div class="wd">{wd}</div>
             {/each}
             {#each cells as cell}
-              <div class="day" class:muted={!cell.inMonth} class:today={cell.isToday}>
-                {cell.day}
-              </div>
+              <button
+                type="button"
+                class="day"
+                class:muted={!cell.inMonth}
+                class:today={cell.isToday}
+                class:selected={cell.dateKey === selectedDate && !cell.isToday}
+                onclick={() => pickDay(cell)}
+              >
+                <span>{cell.day}</span>
+                {#if cell.hasAgenda}<i class="dot"></i>{/if}
+              </button>
             {/each}
           </div>
         {/key}
       </div>
     </div>
   {:else}
-    <div class="agenda-list">
-      {#each AGENDA_MOCK as item}
-        <div class="agenda-item">
-          <span class="agenda-bar" style:background={item.color}></span>
-          <div class="agenda-meta">
-            <div class="agenda-title">{item.title}</div>
-            <div class="agenda-sub">{item.time} • {item.tag}</div>
-          </div>
-        </div>
-      {/each}
+    <div class="agenda-wrap">
+      <form class="add-row" onsubmit={addItem}>
+        <input class="time-in" type="time" bind:value={newTime} aria-label="Time" />
+        <input class="title-in" type="text" placeholder="Add agenda..." bind:value={newTitle} aria-label="Agenda title" />
+        <button class="add-btn" type="submit" aria-label="Add">+</button>
+      </form>
+
+      <div class="agenda-items" onwheel={(e) => e.stopPropagation()}>
+        {#if dayItems.length === 0}
+          <div class="empty">No events for {selectedLabel}</div>
+        {:else}
+          {#each dayItems as item (item.id)}
+            <div class="agenda-item" class:done={item.done}>
+              <span class="agenda-bar" style:background={item.color}></span>
+              <button type="button" class="agenda-main" onclick={() => toggleDone(item.id)}>
+                <div class="agenda-title">{item.title}</div>
+                <div class="agenda-sub">{item.time}</div>
+              </button>
+              <button type="button" class="del-btn" onclick={() => removeItem(item.id)} aria-label="Delete">
+                <Icon name="close" size={9} />
+              </button>
+            </div>
+          {/each}
+        {/if}
+      </div>
     </div>
   {/if}
 </section>
 
 <style>
   .cal {
-    width: 208px;
-    flex-shrink: 0;
-    background: rgba(255, 255, 255, 0.08);
-    border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 12px;
-    padding: 10px 12px;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    width: 208px; flex-shrink: 0;
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
   }
+  .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+  .cal-title { font-size: 11px; font-weight: 700; color: #f2ede4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .cal-dots { display: flex; gap: 4px; flex-shrink: 0; }
+  .cal-dots button { width: 5px; height: 5px; padding: 0; border: none; border-radius: 999px; background: rgba(255, 255, 255, 0.25); cursor: pointer; transition: width 160ms, background 140ms; }
+  .cal-dots button.active { width: 12px; background: #89b4fa; }
 
-  .cal-head {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-  }
+  .cal-body, .agenda-wrap { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; animation: slideUp 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+  @keyframes slideUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 
-  .cal-title {
-    font-size: 11px;
-    font-weight: 700;
-    color: #f2ede4;
-  }
+  .cal-nav { display: flex; align-items: center; justify-content: space-between; font-size: 11px; font-weight: 700; }
+  .cal-nav button { background: transparent; border: none; color: #d0c8ba; width: 22px; height: 22px; border-radius: 6px; cursor: pointer; font-size: 14px; line-height: 1; }
+  .cal-nav button:hover { background: rgba(255, 255, 255, 0.14); }
+  .cal-viewport { overflow: hidden; }
+  .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; text-align: center; font-size: 10px; }
+  .cal-grid.from-right { animation: slideFromRight 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .cal-grid.from-left { animation: slideFromLeft 170ms cubic-bezier(0.22, 1, 0.36, 1); }
+  @keyframes slideFromRight { from { opacity: 0; transform: translateX(18px); } to { opacity: 1; transform: translateX(0); } }
+  @keyframes slideFromLeft { from { opacity: 0; transform: translateX(-18px); } to { opacity: 1; transform: translateX(0); } }
 
-  .cal-dots {
-    display: flex;
-    gap: 4px;
-  }
-
-  .cal-dots button {
-    width: 5px;
-    height: 5px;
-    padding: 0;
-    border: none;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.25);
-    cursor: pointer;
-    transition: width 160ms, background 140ms;
-  }
-
-  .cal-dots button.active {
-    width: 12px;
-    background: #89b4fa;
-  }
-
-  .cal-body, .agenda-list {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-    animation: slideUp 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .agenda-item {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 7px 8px;
-    border-radius: 8px;
-    background: rgba(255, 255, 255, 0.06);
-    border: 1px solid rgba(255, 255, 255, 0.08);
-  }
-
-  .agenda-bar {
-    width: 3px;
-    height: 22px;
-    border-radius: 999px;
-    flex-shrink: 0;
-  }
-
-  .agenda-meta { min-width: 0; }
-  .agenda-title { font-size: 11px; font-weight: 700; color: #eae2d4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .agenda-sub { font-size: 9px; color: #9e9689; margin-top: 1px; }
-
-  @keyframes slideUp {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
-  }
-
-  .cal-nav {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    font-size: 11px;
-    font-weight: 700;
-  }
-
-  .cal-nav button {
-    background: transparent;
-    border: none;
-    color: #d0c8ba;
-    width: 22px;
-    height: 22px;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 14px;
-    line-height: 1;
-  }
-
-  .cal-nav button:hover {
-    background: rgba(255, 255, 255, 0.14);
-  }
-
-  .cal-viewport {
-    overflow: hidden;
-  }
-
-  .cal-grid {
-    display: grid;
-    grid-template-columns: repeat(7, 1fr);
-    gap: 3px;
-    text-align: center;
-    font-size: 10px;
-  }
-
-  .cal-grid.from-right {
-    animation: slideFromRight 170ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .cal-grid.from-left {
-    animation: slideFromLeft 170ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  @keyframes slideFromRight {
-    from { opacity: 0; transform: translateX(18px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-
-  @keyframes slideFromLeft {
-    from { opacity: 0; transform: translateX(-18px); }
-    to { opacity: 1; transform: translateX(0); }
-  }
-
-  .wd {
-    color: #9e9689;
-    font-weight: 700;
-    padding-bottom: 2px;
-  }
-
+  .wd { color: #9e9689; font-weight: 700; padding-bottom: 2px; }
   .day {
-    height: 24px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border-radius: 6px;
-    color: #eae2d4;
+    position: relative; height: 24px; padding: 0; border: none; background: transparent;
+    display: flex; align-items: center; justify-content: center; border-radius: 6px;
+    color: #eae2d4; font: inherit; font-size: 10px; cursor: pointer;
   }
+  .day:hover { background: rgba(255, 255, 255, 0.12); }
+  .day.muted { color: rgba(234, 226, 212, 0.35); }
+  .day.selected { border: 1px solid rgba(137, 180, 250, 0.55); }
+  .day.today { background: linear-gradient(135deg, #89b4fa, #cba6f7); color: #11111b; font-weight: 700; }
+  .dot { position: absolute; bottom: 2px; width: 4px; height: 4px; border-radius: 50%; background: #fab387; }
+  .day.today .dot { background: #11111b; }
 
-  .day.muted {
-    color: rgba(234, 226, 212, 0.35);
+  .add-row { display: flex; gap: 4px; }
+  .time-in, .title-in {
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px; color: #eae2d4; font: inherit; font-size: 9px; padding: 4px 5px; outline: none;
   }
+  .time-in { width: 52px; flex-shrink: 0; color-scheme: dark; }
+  .title-in { flex: 1; min-width: 0; }
+  .time-in:focus, .title-in:focus { border-color: #89b4fa; }
+  .add-btn { width: 22px; flex-shrink: 0; border: none; border-radius: 6px; background: rgba(137, 180, 250, 0.25); color: #89b4fa; font: inherit; font-weight: 700; cursor: pointer; }
+  .add-btn:hover { background: rgba(137, 180, 250, 0.38); }
 
-  .day.today {
-    background: linear-gradient(135deg, #89b4fa, #cba6f7);
-    color: #11111b;
-    font-weight: 700;
+  .agenda-items { display: flex; flex-direction: column; gap: 5px; flex: 1; overflow-y: auto; padding-right: 1px; }
+  .empty { margin: auto; font-size: 9px; color: #9e9689; text-align: center; }
+  .agenda-item {
+    display: flex; align-items: center; gap: 6px; padding: 5px 7px; border-radius: 7px;
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.08);
   }
+  .agenda-item.done { opacity: 0.48; }
+  .agenda-item.done .agenda-title { text-decoration: line-through; }
+  .agenda-bar { width: 3px; height: 20px; border-radius: 999px; flex-shrink: 0; }
+  .agenda-main { flex: 1; min-width: 0; background: none; border: none; padding: 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
+  .agenda-title { font-size: 10px; font-weight: 700; color: #eae2d4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .agenda-sub { font-size: 9px; color: #9e9689; }
+  .del-btn { background: none; border: none; color: #9e9689; padding: 2px; cursor: pointer; display: inline-flex; }
+  .del-btn:hover { color: #f38ba8; }
 </style>

@@ -97,3 +97,28 @@ pub struct ClipItem {
     pub preview: String,
     pub is_binary: bool,
 }
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct AgendaItem {
+    pub id: u64,
+    pub date: String,
+    pub time: String,
+    pub title: String,
+    pub done: bool,
+    pub color: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct WifiNetwork {
+    pub ssid: String,
+    pub signal: u32,
+    pub active: bool,
+    pub secure: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct BtDevice {
+    pub mac: String,
+    pub name: String,
+    pub connected: bool,
+}

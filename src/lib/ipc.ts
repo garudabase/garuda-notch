@@ -64,6 +64,28 @@ export interface ClipItem {
   is_binary: boolean;
 }
 
+export interface AgendaItem {
+  id: number;
+  date: string;
+  time: string;
+  title: string;
+  done: boolean;
+  color: string;
+}
+
+export interface WifiNetwork {
+  ssid: string;
+  signal: number;
+  active: boolean;
+  secure: boolean;
+}
+
+export interface BtDevice {
+  mac: string;
+  name: string;
+  connected: boolean;
+}
+
 export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   try {
     return await invoke<T>(cmd, args);

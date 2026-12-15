@@ -1,0 +1,169 @@
+<script lang="ts">
+  import { invoke } from "@tauri-apps/api/core";
+  import { onMount } from "svelte";
+  import { safeInvoke, type BtDevice, type WifiNetwork } from "../ipc";
+  import Icon from "./Icon.svelte";
+
+  interface Props {
+    mode: "wifi" | "bt";
+    wifiOn: boolean;
+    btOn: boolean;
+    onBack: () => void;
+    onToggleBtPower: () => void;
+    onRefresh: () => void;
+  }
+
+  let { mode, wifiOn, btOn, onBack, onToggleBtPower, onRefresh }: Props = $props();
+
+  let wifiList = $state<WifiNetwork[]>([]);
+  let btList = $state<BtDevice[]>([]);
+  let loading = $state(true);
+  let busyId = $state("");
+  let pwTarget = $state("");
+  let password = $state("");
+  let errText = $state("");
+  let localWifiOn = $state(true);
+
+  $effect(() => {
+    localWifiOn = wifiOn;
+  });
+
+  async function loadList() {
+    loading = true;
+    errText = "";
+    if (mode === "wifi") {
+      wifiList = (await safeInvoke<WifiNetwork[]>("list_wifi_networks")) ?? [];
+    } else {
+      btList = (await safeInvoke<BtDevice[]>("list_bt_devices")) ?? [];
+    }
+    loading = false;
+  }
+
+  async function pickWifi(net: WifiNetwork, pw = "") {
+    if (net.active && !pw) return;
+    busyId = net.ssid;
+    errText = "";
+    try {
+      await invoke<string>("connect_wifi", { ssid: net.ssid, password: pw });
+      pwTarget = "";
+      password = "";
+      onRefresh();
+      await loadList();
+    } catch (err) {
+      const msg = String(err);
+      if (msg.includes("NEED_PASSWORD")) {
+        pwTarget = net.ssid;
+      } else {
+        errText = "Auth failed";
+      }
+    } finally {
+      busyId = "";
+    }
+  }
+
+  async function toggleWifi() {
+    const next = !localWifiOn;
+    localWifiOn = next;
+    await safeInvoke("toggle_wifi_radio", { enable: next });
+    onRefresh();
+    if (next) setTimeout(() => void loadList(), 900);
+    else wifiList = [];
+  }
+
+  async function pickBt(dev: BtDevice) {
+    busyId = dev.mac;
+    await safeInvoke("toggle_bt_device", { mac: dev.mac, connect: !dev.connected });
+    busyId = "";
+    onRefresh();
+    await loadList();
+  }
+
+  onMount(() => {
+    void loadList();
+  });
+</script>
+
+<div class="picker">
+  <div class="head">
+    <button class="back-btn" onclick={onBack}>
+      <Icon name="back" size={12} />
+      <span>{mode === "wifi" ? "Wi-Fi Networks" : "Bluetooth Devices"}</span>
+    </button>
+    <div class="head-right">
+      {#if errText}<span class="err">{errText}</span>{/if}
+      {#if mode === "wifi"}
+        <button class="tog-btn" class:on={localWifiOn} onclick={toggleWifi}>{localWifiOn ? "On" : "Off"}</button>
+      {:else}
+        <button class="tog-btn" class:on={btOn} onclick={() => { onToggleBtPower(); setTimeout(() => void loadList(), 700); }}>{btOn ? "On" : "Off"}</button>
+      {/if}
+    </div>
+  </div>
+
+  <div class="list" onwheel={(e) => e.stopPropagation()}>
+    {#if loading}
+      <div class="empty">Scanning...</div>
+    {:else if mode === "wifi"}
+      {#if wifiList.length === 0}
+        <div class="empty">No Wi-Fi networks found</div>
+      {:else}
+        {#each wifiList as net (net.ssid)}
+          <div class="item-block">
+            <button class="row" class:active={net.active} disabled={busyId === net.ssid} onclick={() => pickWifi(net)}>
+              <Icon name="wifi" size={11} color={net.active ? "#a6e3a1" : "#94e2d5"} />
+              <span class="name">{net.ssid}</span>
+              {#if net.secure}<Icon name="lock" size={9} color="#9e9689" />{/if}
+              <span class="meta">{busyId === net.ssid ? "..." : net.active ? "Connected" : `${net.signal}%`}</span>
+            </button>
+            {#if pwTarget === net.ssid}
+              <form class="pw-row" onsubmit={(e) => { e.preventDefault(); void pickWifi(net, password); }}>
+                <input type="password" placeholder="Password..." bind:value={password} />
+                <button type="submit">Join</button>
+              </form>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+    {:else}
+      {#if btList.length === 0}
+        <div class="empty">{btOn ? "No paired Bluetooth devices" : "Bluetooth is off"}</div>
+      {:else}
+        {#each btList as dev (dev.mac)}
+          <button class="row" class:active={dev.connected} disabled={busyId === dev.mac} onclick={() => pickBt(dev)}>
+            <Icon name="bluetooth" size={11} color={dev.connected ? "#a6e3a1" : "#74c7ec"} />
+            <span class="name">{dev.name}</span>
+            <span class="meta">{busyId === dev.mac ? "..." : dev.connected ? "Connected" : "Connect"}</span>
+          </button>
+        {/each}
+      {/if}
+    {/if}
+  </div>
+</div>
+
+<style>
+  .picker { display: flex; flex-direction: column; gap: 6px; height: 100%; animation: fade 140ms ease-out; }
+  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .head { display: flex; justify-content: space-between; align-items: center; }
+  .back-btn { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .head-right { display: flex; align-items: center; gap: 6px; }
+  .err { font-size: 9px; color: #f38ba8; }
+  .tog-btn { background: rgba(255, 255, 255, 0.1); border: none; border-radius: 999px; padding: 2px 8px; color: #9e9689; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+  .tog-btn.on { background: rgba(166, 227, 161, 0.2); color: #a6e3a1; }
+
+  .list { display: flex; flex-direction: column; gap: 4px; max-height: 158px; overflow-y: auto; padding-right: 2px; }
+  .item-block { display: flex; flex-direction: column; gap: 4px; }
+  .row {
+    display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
+    background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px; padding: 6px 8px; color: #eae2d4; font: inherit; font-size: 10px; cursor: pointer;
+  }
+  .row:hover { background: rgba(255, 255, 255, 0.14); }
+  .row.active { border-color: rgba(166, 227, 161, 0.35); background: rgba(166, 227, 161, 0.1); }
+  .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+  .meta { font-size: 9px; color: #9e9689; flex-shrink: 0; }
+  .row.active .meta { color: #a6e3a1; }
+
+  .pw-row { display: flex; gap: 4px; padding: 0 2px; }
+  .pw-row input { flex: 1; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(137, 180, 250, 0.4); border-radius: 6px; padding: 4px 6px; color: #eae2d4; font: inherit; font-size: 10px; outline: none; }
+  .pw-row button { background: rgba(137, 180, 250, 0.25); border: none; border-radius: 6px; padding: 0 8px; color: #89b4fa; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+  .empty { margin: auto; padding: 26px 0; font-size: 10px; color: #9e9689; text-align: center; }
+</style>

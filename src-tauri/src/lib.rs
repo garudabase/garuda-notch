@@ -1,8 +1,12 @@
+mod agenda;
 mod models;
 mod platform;
 mod settings;
 
-use models::{AudioBrightnessState, ClipItem, FastOsdState, NotchSnapshot, SystemStats, UserSettings};
+use models::{
+    AgendaItem, AudioBrightnessState, BtDevice, ClipItem, FastOsdState, NotchSnapshot,
+    SystemStats, UserSettings, WifiNetwork,
+};
 use std::process::{Child, Command};
 use std::sync::Mutex;
 use sysinfo::{Components, Disks, Networks, System};
@@ -252,6 +256,41 @@ fn power_action(action: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn get_agenda() -> Vec<AgendaItem> {
+    agenda::load_agenda()
+}
+
+#[tauri::command]
+fn save_agenda(items: Vec<AgendaItem>) -> Result<(), String> {
+    agenda::save_agenda(&items)
+}
+
+#[tauri::command]
+fn list_wifi_networks() -> Vec<WifiNetwork> {
+    platform::list_wifi_networks()
+}
+
+#[tauri::command]
+fn connect_wifi(ssid: String, password: String) -> Result<String, String> {
+    platform::connect_wifi(&ssid, &password)
+}
+
+#[tauri::command]
+fn toggle_wifi_radio(enable: bool) -> Result<(), String> {
+    platform::toggle_wifi_radio(enable)
+}
+
+#[tauri::command]
+fn list_bt_devices() -> Vec<BtDevice> {
+    platform::list_bt_devices()
+}
+
+#[tauri::command]
+fn toggle_bt_device(mac: String, connect: bool) -> Result<String, String> {
+    platform::toggle_bt_device(&mac, connect)
+}
+
+#[tauri::command]
 fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) {
     if let Some(window) = app.get_webview_window("notch") {
         platform::set_expanded(&window, expanded);
@@ -301,6 +340,13 @@ pub fn run() {
             activate_clipboard_item,
             clear_clipboard_history,
             power_action,
+            get_agenda,
+            save_agenda,
+            list_wifi_networks,
+            connect_wifi,
+            toggle_wifi_radio,
+            list_bt_devices,
+            toggle_bt_device,
             set_notch_expanded
         ])
         .run(tauri::generate_context!())
