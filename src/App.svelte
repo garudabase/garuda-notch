@@ -273,12 +273,24 @@
     await safeInvoke("power_action", { action });
   }
 
+  function openCtxMenu(e: MouseEvent) {
+    e.preventDefault();
+    if (enterTimer) clearTimeout(enterTimer);
+    ctxMenu = { x: e.clientX, y: e.clientY };
+    if (inTauri) void invoke("set_notch_expanded", { expanded: true }).catch(() => {});
+  }
+
+  function closeCtxMenu() {
+    ctxMenu = null;
+    if (!hovered && inTauri) void invoke("set_notch_expanded", { expanded: false }).catch(() => {});
+  }
+
   function handleMouseEnter() {
     if (leaveTimer) clearTimeout(leaveTimer);
     if (enterTimer) clearTimeout(enterTimer);
-    if (!dropActive && !bannerText && Date.now() > dropCooldownUntil) {
+    if (!dropActive && !bannerText && !ctxMenu && Date.now() > dropCooldownUntil) {
       enterTimer = setTimeout(() => {
-        if (!dropActive && !bannerText && Date.now() > dropCooldownUntil) {
+        if (!dropActive && !bannerText && !ctxMenu && Date.now() > dropCooldownUntil) {
           void setExpanded(true);
         }
       }, userSettings.hover_delay_ms);
@@ -286,6 +298,7 @@
   }
 
   function handleMouseLeave() {
+    if (ctxMenu) return;
     if (enterTimer) clearTimeout(enterTimer);
     if (leaveTimer) clearTimeout(leaveTimer);
     leaveTimer = setTimeout(() => void setExpanded(false), 150);
@@ -509,11 +522,7 @@
     onpointerleave={handleMouseLeave}
     onmousedown={handleCompactAuxClick}
     onwheel={handleCompactWheel}
-    oncontextmenu={(e) => {
-      e.preventDefault();
-      if (enterTimer) clearTimeout(enterTimer);
-      ctxMenu = { x: e.clientX, y: e.clientY };
-    }}
+    oncontextmenu={openCtxMenu}
     ondragover={(e) => { e.preventDefault(); dropActive = true; void setExpanded(false); }}
     ondragleave={() => (dropActive = false)}
     ondrop={handleDrop}
@@ -771,7 +780,7 @@
     y={ctxMenu.y}
     {notchStyle}
     {dnd}
-    onClose={() => (ctxMenu = null)}
+    onClose={closeCtxMenu}
     onToggleStyle={() => patchSettings({ notch_style: notchStyle === "black" ? "theme" : "black" })}
     onToggleDnd={() => patchSettings({ dnd: !dnd })}
     onOpenSettings={openSettings}
