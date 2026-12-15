@@ -31,10 +31,13 @@
   async function loadList() {
     loading = true;
     errText = "";
+    const minWait = new Promise((r) => setTimeout(r, 220));
     if (mode === "wifi") {
-      wifiList = (await safeInvoke<WifiNetwork[]>("list_wifi_networks")) ?? [];
+      const [res] = await Promise.all([safeInvoke<WifiNetwork[]>("list_wifi_networks"), minWait]);
+      wifiList = res ?? [];
     } else {
-      btList = (await safeInvoke<BtDevice[]>("list_bt_devices")) ?? [];
+      const [res] = await Promise.all([safeInvoke<BtDevice[]>("list_bt_devices"), minWait]);
+      btList = res ?? [];
     }
     loading = false;
   }

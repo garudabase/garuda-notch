@@ -236,8 +236,10 @@ fn copy_clipboard_image_url(url: String) -> Result<String, String> {
 }
 
 #[tauri::command]
-fn list_clipboard() -> Vec<ClipItem> {
-    platform::list_clipboard(25)
+async fn list_clipboard() -> Vec<ClipItem> {
+    tauri::async_runtime::spawn_blocking(|| platform::list_clipboard(25))
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
@@ -266,13 +268,17 @@ fn save_agenda(items: Vec<AgendaItem>) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn list_wifi_networks() -> Vec<WifiNetwork> {
-    platform::list_wifi_networks()
+async fn list_wifi_networks() -> Vec<WifiNetwork> {
+    tauri::async_runtime::spawn_blocking(platform::list_wifi_networks)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
-fn connect_wifi(ssid: String, password: String) -> Result<String, String> {
-    platform::connect_wifi(&ssid, &password)
+async fn connect_wifi(ssid: String, password: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || platform::connect_wifi(&ssid, &password))
+        .await
+        .map_err(|e| format!("task join error: {e}"))?
 }
 
 #[tauri::command]
@@ -281,13 +287,17 @@ fn toggle_wifi_radio(enable: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn list_bt_devices() -> Vec<BtDevice> {
-    platform::list_bt_devices()
+async fn list_bt_devices() -> Vec<BtDevice> {
+    tauri::async_runtime::spawn_blocking(platform::list_bt_devices)
+        .await
+        .unwrap_or_default()
 }
 
 #[tauri::command]
-fn toggle_bt_device(mac: String, connect: bool) -> Result<String, String> {
-    platform::toggle_bt_device(&mac, connect)
+async fn toggle_bt_device(mac: String, connect: bool) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || platform::toggle_bt_device(&mac, connect))
+        .await
+        .map_err(|e| format!("task join error: {e}"))?
 }
 
 #[tauri::command]

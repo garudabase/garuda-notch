@@ -33,7 +33,9 @@
   async function openClipView() {
     subView = "clip";
     clipLoading = true;
-    clips = (await safeInvoke<ClipItem[]>("list_clipboard")) ?? [];
+    const minWait = new Promise((r) => setTimeout(r, 200));
+    const [res] = await Promise.all([safeInvoke<ClipItem[]>("list_clipboard"), minWait]);
+    clips = res ?? [];
     clipLoading = false;
   }
 
