@@ -57,6 +57,7 @@ export interface UserSettings {
   media_osd: boolean;
   privacy_osd: boolean;
   muted_apps: string[];
+  target_monitor: string;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -71,6 +72,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   media_osd: true,
   privacy_osd: true,
   muted_apps: [],
+  target_monitor: "Auto",
 };
 
 export interface NotifPayload {

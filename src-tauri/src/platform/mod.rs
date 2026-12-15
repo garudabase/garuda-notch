@@ -297,6 +297,20 @@ pub fn focus_app_window(app_name: &str) -> Result<(), String> {
     }
 }
 
+pub fn list_monitors() -> Vec<String> {
+    #[cfg(target_os = "linux")]
+    return linux::list_monitors();
+    #[cfg(not(target_os = "linux"))]
+    vec!["Auto".to_string()]
+}
+
+pub fn set_monitor(window: &WebviewWindow, name: &str) {
+    #[cfg(target_os = "linux")]
+    linux::set_monitor(window, name);
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, name);
+}
+
 pub fn list_wifi_networks() -> Vec<WifiNetwork> {
     #[cfg(target_os = "linux")]
     return linux_network::list_wifi_networks();

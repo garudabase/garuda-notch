@@ -25,14 +25,9 @@
 - [x] **Quick Gestures & Minimalist Header:** Compact middle-click play/pause, scroll volume/track, badge jumps, icon-only `Timer`/`Theme`/`Power`
 - [x] **Settings Persistence & Autostart:** `~/.config/garuda-notch/settings.json` (`Black`/`Theme`, `DND`), release binary in `~/.local/bin/garuda-notch`, Niri `spawn-at-startup`
 
-## Phase 5: Custom Context Menu & Settings Modal (Next) 📋
-- [ ] **Custom Right-Click Menu:** Replace disabled native context menu with a notch-styled quick menu (`Black`/`Theme`, `DND`, `Settings`, `Reload`, `Quit`)
-- [ ] **Center Settings Modal:** Dedicated second Tauri window (`settings`) centered on screen with rounded corners and tabs:
-  - **Appearance:** Notch style (`Black` / `Theme`), compact/expanded sizing, animation speed
-  - **Behavior:** Hover-intent delay (`130ms`), compact gesture toggles, OSD banner duration
-  - **Notifications:** DND toggle, per-app mute filter
-  - **System:** Autostart toggle, target monitor selector
-  - **About:** Version & `garudabase/garuda-notch` links
+## Phase 5: Custom Context Menu & Settings Modal ✅
+- [x] **Custom Right-Click Menu:** Notch-styled popup menu (`Black`/`Theme`, `DND`, `Settings…`, `Reload UI`, `Quit`)
+- [x] **Center Settings Modal:** Second native Tauri window (`settings`, `580×390`, rounded & draggable) with live `notch://settings-updated` sync, monitor selector (`gtk_layer_set_monitor`), custom mute filter, and notification click-to-focus (`niri msg action focus-window`)
 
 ## Phase 6: Cross-Platform Parity & Release CI 📋
 - [ ] **Windows Adapter (`windows.rs`):** Win32 `WS_EX_TOPMOST`, WASAPI, MonitorConfig brightness, SMTC media, Toast notifications

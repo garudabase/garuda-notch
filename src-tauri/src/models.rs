@@ -81,6 +81,7 @@ pub struct UserSettings {
     pub media_osd: bool,
     pub privacy_osd: bool,
     pub muted_apps: Vec<String>,
+    pub target_monitor: String,
 }
 
 impl Default for UserSettings {
@@ -97,6 +98,7 @@ impl Default for UserSettings {
             media_osd: true,
             privacy_osd: true,
             muted_apps: Vec::new(),
+            target_monitor: "Auto".to_string(),
         }
     }
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
-  import type { UserSettings } from "../ipc";
+  import { onMount } from "svelte";
+  import { safeInvoke, type UserSettings } from "../ipc";
   import type { IconName } from "../icons/paths";
   import Icon from "./Icon.svelte";
   import Slider from "./Slider.svelte";
@@ -24,7 +25,10 @@
 
   const KNOWN_APPS = ["Spotify", "Discord", "Brave", "Telegram", "Slack"];
   let activeTab = $state<TabId>("appearance");
-  let monitor = $state("eDP-1 (Primary)");
+  let monitors = $state<string[]>(["Auto", "eDP-1"]);
+  let customApp = $state("");
+
+  const allMuteChips = $derived(Array.from(new Set([...KNOWN_APPS, ...settings.muted_apps])));
 
   function patch(partial: Partial<UserSettings>) {
     onUpdate({ ...settings, ...partial });
@@ -37,6 +41,22 @@
       : [...settings.muted_apps, app];
     patch({ muted_apps: next });
   }
+
+  function addCustomMute(e: SubmitEvent) {
+    e.preventDefault();
+    const clean = customApp.trim();
+    if (!clean) return;
+    if (!settings.muted_apps.includes(clean)) {
+      patch({ muted_apps: [...settings.muted_apps, clean] });
+    }
+    customApp = "";
+  }
+
+  onMount(() => {
+    void safeInvoke<string[]>("list_monitors").then((list) => {
+      if (list && list.length > 0) monitors = list;
+    });
+  });
 </script>
 
 {#snippet dialogBody()}
@@ -140,8 +160,12 @@
             <input type="checkbox" checked={settings.privacy_osd} onchange={(e) => patch({ privacy_osd: e.currentTarget.checked })} />
           </label>
           <div class="group-label">Mute App OSD</div>
+          <form class="mute-add" onsubmit={addCustomMute}>
+            <input type="text" placeholder="Add app name to mute..." bind:value={customApp} />
+            <button type="submit">+</button>
+          </form>
           <div class="chips">
-            {#each KNOWN_APPS as app}
+            {#each allMuteChips as app}
               {@const isMuted = settings.muted_apps.includes(app)}
               <button class="chip" class:muted={isMuted} onclick={() => toggleMutedApp(app)}>
                 {app} {isMuted ? "(Muted)" : ""}
@@ -152,8 +176,8 @@
         {:else if activeTab === "system"}
           <div class="group-label">Target Monitor</div>
           <div class="seg-row">
-            {#each ["eDP-1 (Primary)", "HDMI-A-1", "Follow Focus"] as m}
-              <button class:selected={monitor === m} onclick={() => (monitor = m)}>{m}</button>
+            {#each monitors as m}
+              <button class:selected={settings.target_monitor === m} onclick={() => patch({ target_monitor: m })}>{m}</button>
             {/each}
           </div>
           <div class="group-label">Storage Paths</div>
@@ -273,6 +297,10 @@
   .toggle-row input { accent-color: #89b4fa; cursor: pointer; }
 
   .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+  .mute-add { display: flex; gap: 6px; }
+  .mute-add input { flex: 1; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 6px 9px; color: #eae2d4; font: inherit; font-size: 10px; outline: none; }
+  .mute-add input:focus { border-color: #89b4fa; }
+  .mute-add button { width: 28px; border: none; border-radius: 8px; background: rgba(137, 180, 250, 0.22); color: #89b4fa; font: inherit; font-weight: 700; cursor: pointer; }
   .chip {
     padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.12);
     background: rgba(255, 255, 255, 0.07); color: #eae2d4; font: inherit; font-size: 10px; cursor: pointer;

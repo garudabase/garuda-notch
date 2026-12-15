@@ -213,8 +213,16 @@ fn get_settings() -> UserSettings {
 #[tauri::command]
 fn save_settings(app: tauri::AppHandle, settings: UserSettings) -> Result<(), String> {
     let clean = settings::save_settings(&settings)?;
+    if let Some(win) = app.get_webview_window("notch") {
+        platform::set_monitor(&win, &clean.target_monitor);
+    }
     let _ = app.emit("notch://settings-updated", clean);
     Ok(())
+}
+
+#[tauri::command]
+fn list_monitors() -> Vec<String> {
+    platform::list_monitors()
 }
 
 #[tauri::command]
@@ -355,6 +363,10 @@ pub fn run() {
         .setup(|app| {
             if let Some(window) = app.get_webview_window("notch") {
                 platform::configure_notch_window(&window);
+                let saved = settings::load_settings();
+                if saved.target_monitor != "Auto" {
+                    platform::set_monitor(&window, &saved.target_monitor);
+                }
             }
             platform::start_notification_listener(app.handle().clone());
             Ok(())
@@ -375,6 +387,7 @@ pub fn run() {
             take_screenshot,
             get_settings,
             save_settings,
+            list_monitors,
             open_settings_window,
             quit_app,
             focus_app_window,

@@ -18,6 +18,7 @@ extern "C" {
     fn gtk_layer_set_exclusive_zone(window: *mut c_void, exclusive_zone: c_int);
     fn gtk_layer_set_namespace(window: *mut c_void, name_space: *const c_char);
     fn gtk_layer_set_keyboard_mode(window: *mut c_void, mode: c_int);
+    fn gtk_layer_set_monitor(window: *mut c_void, monitor: *mut c_void);
 }
 
 fn apply_input_region(win: &gtk::Window, expanded: bool) {
@@ -82,6 +83,46 @@ pub fn set_input_expanded(window: &WebviewWindow, expanded: bool) {
         unsafe {
             if gtk_layer_is_supported() != 0 {
                 gtk_layer_set_keyboard_mode(ptr, if expanded { KEYBOARD_ON_DEMAND } else { KEYBOARD_NONE });
+            }
+        }
+    }
+}
+
+pub fn list_monitors() -> Vec<String> {
+    let mut out = vec!["Auto".to_string()];
+    if let Ok(cmd) = std::process::Command::new("niri").args(["msg", "-j", "outputs"]).output() {
+        if cmd.status.success() {
+            if let Ok(serde_json::Value::Object(map)) = serde_json::from_slice(&cmd.stdout) {
+                for key in map.keys() {
+                    out.push(key.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn set_monitor(window: &WebviewWindow, name: &str) {
+    let Ok(gtk_win) = window.gtk_window() else { return };
+    let win: &gtk::Window = gtk_win.upcast_ref();
+    let win_stash = ToGlibPtr::<*mut gtk::ffi::GtkWindow>::to_glib_none(win);
+    let win_ptr = win_stash.0 as *mut c_void;
+
+    unsafe {
+        if gtk_layer_is_supported() == 0 {
+            return;
+        }
+        if name == "Auto" || name.trim().is_empty() {
+            gtk_layer_set_monitor(win_ptr, std::ptr::null_mut());
+            return;
+        }
+        let monitors = list_monitors();
+        if let Some(pos) = monitors.iter().skip(1).position(|m| m == name) {
+            if let Some(display) = gtk::gdk::Display::default() {
+                if let Some(mon) = display.monitor(pos as i32) {
+                    let mon_stash = ToGlibPtr::<*mut gtk::gdk::ffi::GdkMonitor>::to_glib_none(&mon);
+                    gtk_layer_set_monitor(win_ptr, mon_stash.0 as *mut c_void);
+                }
             }
         }
     }
