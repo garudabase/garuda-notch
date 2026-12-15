@@ -147,13 +147,15 @@
 </script>
 
 <section class="cal" onwheel={handleWheel} aria-label={page === 0 ? "Calendar" : "Agenda"}>
-  <div class="cal-head">
-    <span class="cal-title">{page === 0 ? "Calendar" : `Agenda • ${selectedLabel}`}</span>
-    <div class="cal-dots">
-      <button class:active={page === 0} onclick={() => (page = 0)} aria-label="Calendar view"></button>
-      <button class:active={page === 1} onclick={() => (page = 1)} aria-label="Agenda view"></button>
-    </div>
-  </div>
+  <nav class="cal-tabs">
+    <button class:active={page === 0} onclick={() => (page = 0)} aria-label="Calendar">
+      <Icon name="calendar" size={12} />{#if page === 0}<span>Calendar</span>{/if}
+    </button>
+    <button class:active={page === 1} onclick={() => (page = 1)} aria-label="Agenda">
+      <Icon name="agenda" size={12} />{#if page === 1}<span>Agenda</span>{/if}
+    </button>
+    {#if page === 1}<span class="sel-date">{selectedLabel}</span>{/if}
+  </nav>
 
   {#if page === 0}
     <div class="cal-body">
@@ -222,11 +224,15 @@
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
   }
-  .cal-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
-  .cal-title { font-size: 11px; font-weight: 700; color: #f2ede4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .cal-dots { display: flex; gap: 4px; flex-shrink: 0; }
-  .cal-dots button { width: 5px; height: 5px; padding: 0; border: none; border-radius: 999px; background: rgba(255, 255, 255, 0.25); cursor: pointer; transition: width 160ms, background 140ms; }
-  .cal-dots button.active { width: 12px; background: #89b4fa; }
+  .cal-tabs { display: flex; align-items: center; gap: 4px; }
+  .cal-tabs button {
+    display: flex; align-items: center; gap: 5px; background: transparent; border: none;
+    color: #9e9689; padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    font: inherit; font-size: 11px; transition: background 140ms, color 140ms;
+  }
+  .cal-tabs button:hover { background: rgba(255, 255, 255, 0.1); }
+  .cal-tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; }
+  .sel-date { margin-left: auto; font-size: 9px; color: #9e9689; white-space: nowrap; }
 
   .cal-body, .agenda-wrap { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; animation: slideUp 170ms cubic-bezier(0.22, 1, 0.36, 1); }
   @keyframes slideUp { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
