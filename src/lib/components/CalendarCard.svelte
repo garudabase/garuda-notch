@@ -2,13 +2,125 @@
   import { onMount } from "svelte";
   import { safeInvoke, type AgendaItem } from "../ipc";
   import Icon from "./Icon.svelte";
+  import WeatherTab, { type WeatherData } from "./WeatherTab.svelte";
 
   interface Props {
     items: AgendaItem[];
+    weatherEnabled?: boolean;
+    weatherCity?: string;
+    weatherLat?: number;
+    weatherLon?: number;
     onChange: (next: AgendaItem[]) => void;
   }
 
-  let { items, onChange }: Props = $props();
+  let {
+    items,
+    weatherEnabled = true,
+    weatherCity = "Jakarta",
+    weatherLat = -6.2088,
+    weatherLon = 106.8456,
+    onChange,
+  }: Props = $props();
+
+  let weather = $state<WeatherData | null>(null);
+  let wxLoading = $state(false);
+  let lastWeatherKey = "";
+
+  async function loadWeather(force = false) {
+    if (!weatherEnabled) return;
+    const key = `${weatherLat.toFixed(2)},${weatherLon.toFixed(2)}`;
+    const cacheKey = `garuda-notch-wx4:${key}`;
+    if (!force && typeof localStorage !== "undefined") {
+      try {
+        const raw = localStorage.getItem(cacheKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as WeatherData;
+          if (Date.now() - parsed.ts < 20 * 60 * 1000 && Array.isArray(parsed.hourly)) {
+            weather = parsed;
+            return;
+          }
+        }
+      } catch {}
+    }
+    wxLoading = true;
+    try {
+      const res = await fetch(
+        `https://api.open-meteo.com/v1/forecast?latitude=${weatherLat}&longitude=${weatherLon}&current=temperature_2m,apparent_temperature,relative_humidity_2m,wind_speed_10m,weather_code&hourly=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min,weather_code&timezone=auto&forecast_days=4`,
+      );
+      const data = (await res.json()) as {
+        current?: {
+          time?: string;
+          temperature_2m?: number;
+          apparent_temperature?: number;
+          relative_humidity_2m?: number;
+          wind_speed_10m?: number;
+          weather_code?: number;
+        };
+        hourly?: {
+          time?: string[];
+          temperature_2m?: number[];
+          weather_code?: number[];
+        };
+        daily?: {
+          time?: string[];
+          temperature_2m_max?: number[];
+          temperature_2m_min?: number[];
+          weather_code?: number[];
+        };
+      };
+      if (typeof data.current?.temperature_2m === "number") {
+        const curPrefix = (data.current.time ?? "").slice(0, 13);
+        const hTimes = data.hourly?.time ?? [];
+        const startIdx = Math.max(0, hTimes.findIndex((t) => t.slice(0, 13) > curPrefix));
+        const hourly = hTimes.slice(startIdx, startIdx + 4).map((t, offset) => {
+          const i = startIdx + offset;
+          return {
+            hour: t.slice(11, 16),
+            temp: Math.round(data.hourly?.temperature_2m?.[i] ?? 0),
+            code: data.hourly?.weather_code?.[i] ?? 0,
+          };
+        });
+        const times = data.daily?.time ?? [];
+        const forecast = [1, 2, 3].flatMap((idx) => {
+          const iso = times[idx];
+          if (!iso) return [];
+          const d = new Date(`${iso}T12:00:00`);
+          const day = d.toLocaleDateString("en-US", { weekday: "short" });
+          return [{
+            day,
+            min: Math.round(data.daily?.temperature_2m_min?.[idx] ?? 0),
+            max: Math.round(data.daily?.temperature_2m_max?.[idx] ?? 0),
+            code: data.daily?.weather_code?.[idx] ?? 0,
+          }];
+        });
+        weather = {
+          temp: Math.round(data.current.temperature_2m),
+          feels: Math.round(data.current.apparent_temperature ?? data.current.temperature_2m),
+          humidity: Math.round(data.current.relative_humidity_2m ?? 0),
+          wind: Math.round(data.current.wind_speed_10m ?? 0),
+          code: data.current.weather_code ?? 0,
+          min: Math.round(data.daily?.temperature_2m_min?.[0] ?? data.current.temperature_2m),
+          max: Math.round(data.daily?.temperature_2m_max?.[0] ?? data.current.temperature_2m),
+          hourly,
+          forecast,
+          ts: Date.now(),
+        };
+        if (typeof localStorage !== "undefined") {
+          localStorage.setItem(cacheKey, JSON.stringify(weather));
+        }
+      }
+    } catch {} finally {
+      wxLoading = false;
+    }
+  }
+
+  $effect(() => {
+    const key = `${weatherEnabled}:${weatherLat.toFixed(2)},${weatherLon.toFixed(2)}`;
+    if (weatherEnabled && key !== lastWeatherKey) {
+      lastWeatherKey = key;
+      void loadWeather(false);
+    }
+  });
 
   const MONTHS = [
     "January", "February", "March", "April", "May", "June",
@@ -26,7 +138,7 @@
   let viewYear = $state(today.getFullYear());
   let viewMonth = $state(today.getMonth());
   let selectedDate = $state(fmtDate(today.getFullYear(), today.getMonth(), today.getDate()));
-  let page = $state<0 | 1 | 2>(0);
+  let page = $state<0 | 1 | 2 | 3>(0);
   let slideDir = $state<"next" | "prev">("next");
   let newTime = $state("09:00");
   let newTitle = $state("");
@@ -186,7 +298,8 @@
     const now = Date.now();
     if (now - lastSwipe < 220) return;
     lastSwipe = now;
-    page = ((page + (d > 0 ? 1 : -1) + 3) % 3) as 0 | 1 | 2;
+    const total = weatherEnabled ? 4 : 3;
+    page = ((page + (d > 0 ? 1 : -1) + total) % total) as 0 | 1 | 2 | 3;
   }
 
   function handleWheel(e: WheelEvent) {
@@ -204,7 +317,7 @@
   }
 </script>
 
-<section class="cal" onwheel={handleWheel} aria-label={page === 0 ? "Calendar" : page === 1 ? "Agenda" : "Notes"}>
+<section class="cal" onwheel={handleWheel} aria-label={page === 0 ? "Calendar" : page === 1 ? "Agenda" : page === 2 ? "Notes" : "Weather"}>
   <nav class="cal-tabs" onwheel={handleTabWheel}>
     <button class:active={page === 0} onclick={() => (page = 0)} aria-label="Calendar">
       <Icon name="calendar" size={12} />{#if page === 0}<span>Calendar</span>{/if}
@@ -215,6 +328,11 @@
     <button class:active={page === 2} onclick={() => (page = 2)} aria-label="Notes">
       <Icon name="notes" size={12} />{#if page === 2}<span>Notes</span>{/if}
     </button>
+    {#if weatherEnabled}
+      <button class:active={page === 3} onclick={() => (page = 3)} aria-label="Weather">
+        <Icon name="cloud" size={12} />{#if page === 3}<span>Weather</span>{:else if weather}<span>{weather.temp}°</span>{/if}
+      </button>
+    {/if}
     {#if page === 1 && selectedDate !== fmtDate(today.getFullYear(), today.getMonth(), today.getDate())}
       <button class="today-btn" onclick={() => { const t = new Date(); selectedDate = fmtDate(t.getFullYear(), t.getMonth(), t.getDate()); }}>Today</button>
     {/if}
@@ -291,7 +409,7 @@
       </div>
       {/key}
     </div>
-  {:else}
+  {:else if page === 2}
     <div class="notes-wrap">
       <textarea
         class="notes-area"
@@ -311,6 +429,8 @@
         <input bind:this={noteFileInput} type="file" accept=".txt,.md,text/plain" hidden onchange={handleNoteFilePick} />
       </div>
     </div>
+  {:else}
+    <WeatherTab {weather} city={weatherCity} loading={wxLoading} onRefresh={() => void loadWeather(true)} />
   {/if}
 </section>
 

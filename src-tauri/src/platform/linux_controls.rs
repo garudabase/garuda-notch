@@ -272,9 +272,13 @@ pub fn get_privacy_state() -> PrivacyState {
         }
     }
 
+    let (screen_share_apps, scratchpad_count) = super::linux_events::get_screen_share_and_scratchpad();
+
     PrivacyState {
         mic_apps: mic_set.into_iter().collect(),
         cam_apps: cam_set.into_iter().collect(),
+        screen_share_apps,
+        scratchpad_count,
     }
 }
 

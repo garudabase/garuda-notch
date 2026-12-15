@@ -17,7 +17,7 @@ mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
-use crate::models::{BtDevice, ClipItem, ConnectivityState, MediaState, PrivacyState, WatchEvent, WifiNetwork, WorkspaceInfo};
+use crate::models::{AppAudioStream, BtDevice, ClipItem, ConnectivityState, MediaState, PrivacyState, WatchEvent, WifiNetwork, WorkspaceInfo};
 #[cfg(not(target_os = "linux"))]
 use tauri::{LogicalSize, PhysicalPosition, Size};
 use tauri::{AppHandle, WebviewWindow};
@@ -188,6 +188,8 @@ pub fn get_privacy_state() -> PrivacyState {
     PrivacyState {
         mic_apps: Vec::new(),
         cam_apps: Vec::new(),
+        screen_share_apps: Vec::new(),
+        scratchpad_count: 0,
     }
 }
 
@@ -394,6 +396,33 @@ pub fn open_local_path(path: &str) -> Result<(), String> {
     #[cfg(not(target_os = "linux"))]
     {
         let _ = path;
+        Ok(())
+    }
+}
+
+pub fn list_app_audio() -> Vec<AppAudioStream> {
+    #[cfg(target_os = "linux")]
+    return linux_events::list_app_audio();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+pub fn set_app_volume(id: &str, volume: u32) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_events::set_app_volume(id, volume);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = (id, volume);
+        Ok(())
+    }
+}
+
+pub fn toggle_app_mute(id: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_events::toggle_app_mute(id);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = id;
         Ok(())
     }
 }

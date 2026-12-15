@@ -34,7 +34,7 @@ export interface NotchSnapshot {
     progress: number;
     has_player: boolean;
   };
-  privacy: { mic_apps: string[]; cam_apps: string[] };
+  privacy: { mic_apps: string[]; cam_apps: string[]; screen_share_apps: string[]; scratchpad_count: number };
   caffeine: boolean;
 }
 
@@ -60,6 +60,13 @@ export interface FastOsdState {
   workspaces: WorkspaceInfo[];
 }
 
+export interface AppAudioStream {
+  id: string;
+  app: string;
+  volume: number;
+  muted: boolean;
+}
+
 export interface UserSettings {
   notch_style: "black" | "theme";
   dnd: boolean;
@@ -71,6 +78,16 @@ export interface UserSettings {
   gesture_wheel: boolean;
   media_osd: boolean;
   privacy_osd: boolean;
+  workspace_osd: boolean;
+  battery_osd: boolean;
+  bt_osd: boolean;
+  watcher_osd: boolean;
+  clock_timezone: string;
+  auto_location_sync: boolean;
+  weather_enabled: boolean;
+  weather_city: string;
+  weather_lat: number;
+  weather_lon: number;
   muted_apps: string[];
   target_monitor: string;
 }
@@ -86,6 +103,16 @@ export const DEFAULT_SETTINGS: UserSettings = {
   gesture_wheel: true,
   media_osd: true,
   privacy_osd: true,
+  workspace_osd: true,
+  battery_osd: true,
+  bt_osd: true,
+  watcher_osd: true,
+  clock_timezone: "local",
+  auto_location_sync: false,
+  weather_enabled: true,
+  weather_city: "Jakarta",
+  weather_lat: -6.2088,
+  weather_lon: 106.8456,
   muted_apps: [],
   target_monitor: "Auto",
 };

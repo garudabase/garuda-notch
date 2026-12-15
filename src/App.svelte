@@ -90,6 +90,8 @@
   let mediaProgress = $state(0);
   let micApps = $state<string[]>([]);
   let camApps = $state<string[]>([]);
+  let screenShareApps = $state<string[]>([]);
+  let scratchpadCount = $state(0);
   let timerSeconds = $state(0);
   let notifications = $state<NotifItem[]>([]);
   let agendaItems = $state<AgendaItem[]>([]);
@@ -209,7 +211,7 @@
         }
       } else if (osd.active_workspace !== 0 && osd.active_workspace !== activeWorkspace) {
         activeWorkspace = osd.active_workspace;
-        if (!hovered) showWorkspaceBanner(osd.workspaces, osd.active_workspace);
+        if (!hovered && userSettings.workspace_osd) showWorkspaceBanner(osd.workspaces, osd.active_workspace);
       } else if (osd.caps_lock !== prevCaps) {
         prevCaps = osd.caps_lock;
         if (!hovered) showBanner(osd.caps_lock ? "CAPS ON" : "CAPS OFF", 1400, "privacy", osd.caps_lock ? "#f38ba8" : "#a6e3a1");
@@ -224,13 +226,42 @@
 
   function updateClock() {
     const now = new Date();
-    timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-    dateStr = now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+    const tz = userSettings.clock_timezone && userSettings.clock_timezone !== "local"
+      ? userSettings.clock_timezone
+      : undefined;
+    timeStr = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false, timeZone: tz });
+    dateStr = now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric", timeZone: tz });
   }
 
   function updateSettings(next: UserSettings) {
     userSettings = next;
+    updateClock();
     void safeInvoke("save_settings", { settings: next });
+  }
+
+  async function syncLocationByGps() {
+    if (!userSettings.auto_location_sync || typeof navigator === "undefined" || !navigator.geolocation) return;
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lon = Number(pos.coords.longitude.toFixed(4));
+        let city = `${lat}, ${lon}`;
+        let tz = userSettings.clock_timezone;
+        try {
+          const [nomRes, wxRes] = await Promise.all([
+            fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`),
+            fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=1`),
+          ]);
+          const nom = (await nomRes.json()) as { address?: { city?: string; town?: string; county?: string; state?: string } };
+          city = nom.address?.city ?? nom.address?.town ?? nom.address?.county ?? nom.address?.state ?? city;
+          const wx = (await wxRes.json()) as { timezone?: string };
+          if (wx.timezone) tz = wx.timezone;
+        } catch {}
+        patchSettings({ weather_city: city, weather_lat: lat, weather_lon: lon, clock_timezone: tz });
+      },
+      () => {},
+      { timeout: 6000 },
+    );
   }
 
   function patchSettings(partial: Partial<UserSettings>) {
@@ -285,6 +316,8 @@
     privacyInit = true;
     micApps = nextMic;
     camApps = nextCam;
+    screenShareApps = snap.privacy.screen_share_apps ?? [];
+    scratchpadCount = snap.privacy.scratchpad_count ?? 0;
     caffeine = snap.caffeine;
 
     const trackKey = `${snap.media.title}|${snap.media.artist}`;
@@ -304,19 +337,20 @@
       prevBtDevice = snap.connectivity.bt_device;
       statsInit = true;
     } else if (!hovered) {
-      if (snap.stats.battery_status !== prevBatStatus) {
+      if (userSettings.battery_osd && snap.stats.battery_status !== prevBatStatus) {
         if (snap.stats.battery_status === "Charging") {
           showBanner(`Charging ${snap.stats.battery_percent}%`, 2200, "battery", "#a6e3a1");
         } else if (snap.stats.battery_status === "Discharging") {
           showBanner(`Unplugged (${snap.stats.battery_percent}%)`, 2000, "battery", "#fab387");
         }
       } else if (
+        userSettings.battery_osd &&
         snap.stats.battery_status !== "Charging" &&
         ((prevBatPercent > 20 && snap.stats.battery_percent <= 20) ||
           (prevBatPercent > 10 && snap.stats.battery_percent <= 10))
       ) {
         showBanner(`Low Battery ${snap.stats.battery_percent}%`, 3000, "battery", "#f38ba8");
-      } else if (snap.connectivity.bt_device !== prevBtDevice) {
+      } else if (userSettings.bt_osd && snap.connectivity.bt_device !== prevBtDevice) {
         if (snap.connectivity.bt_device) {
           showBanner(`${snap.connectivity.bt_device} Connected`, 2200, "bluetooth", "#74c7ec");
         } else if (prevBtDevice) {
@@ -332,7 +366,7 @@
       prevBtDevice = snap.connectivity.bt_device;
     }
 
-    if (inTauri) {
+    if (inTauri && userSettings.watcher_osd) {
       const watchEvents = await safeInvoke<WatchEvent[]>("poll_watch_events");
       if (watchEvents && watchEvents.length > 0) {
         for (const ev of watchEvents) {
@@ -593,6 +627,8 @@
     mediaProgress = 0.42;
     micApps = ["Discord"];
     camApps = ["OBS Studio"];
+    screenShareApps = ["PipeWire Cast"];
+    scratchpadCount = 1;
     notifications = [
       { id: 1, app: "Discord", summary: "UI/UX Thread", body: "Blur album art sudah mantap!", time: "13:05" },
       { id: 2, app: "GitHub", summary: "garudabase/garuda-notch", body: "main pushed (881dddc)", time: "12:57" },
@@ -717,11 +753,14 @@
     }, 1000);
     const sId = setInterval(() => void refreshStats(), 2000);
     const oId = setInterval(() => void pollFastOsd(), 300);
+    const gId = setInterval(() => void syncLocationByGps(), 30 * 60 * 1000);
     void pollFastOsd();
+    void syncLocationByGps();
     return () => {
       clearInterval(cId);
       clearInterval(sId);
       clearInterval(oId);
+      clearInterval(gId);
       if (unlistenSettings) void unlistenSettings.then((fn) => fn());
       if (unlistenLeave) void unlistenLeave.then((fn) => fn());
       if (unlistenNotif) void unlistenNotif.then((fn) => fn());
@@ -815,6 +854,16 @@
               <Icon name="mic" size={10} />
             </button>
           {/if}
+          {#if screenShareApps.length > 0}
+            <button type="button" class="pill-badge share-badge" title={`Screen Share: ${screenShareApps.join(", ")}`} onclick={() => openJump(2)}>
+              <Icon name="screen" size={10} />
+            </button>
+          {/if}
+          {#if scratchpadCount > 0}
+            <button type="button" class="pill-badge scratch-badge" title={`Scratchpad: ${scratchpadCount} hidden`} onclick={() => openJump(2)}>
+              <Icon name="scratchpad" size={10} /> {scratchpadCount}
+            </button>
+          {/if}
           {#if mediaPlaying}
             <button type="button" class="pill-badge music-badge" onclick={() => openJump(0)}>
               {#if mediaArt}
@@ -850,6 +899,10 @@
         <div class="dashboard">
           <CalendarCard
             items={agendaItems}
+            weatherEnabled={userSettings.weather_enabled}
+            weatherCity={userSettings.weather_city}
+            weatherLat={userSettings.weather_lat}
+            weatherLon={userSettings.weather_lon}
             onChange={(next) => {
               agendaItems = next;
               void safeInvoke("save_agenda", { items: next });
@@ -1007,6 +1060,7 @@
                       }}
                       onToggleDark={() => { darkMode = !darkMode; void safeInvoke("toggle_dark_mode", { dark: darkMode }); }}
                       onToggleDnd={() => patchSettings({ dnd: !dnd })}
+                      onOpenSettings={openSettings}
                       onActionToast={async (msg) => {
                         if (msg.startsWith("Screenshot")) {
                           dropCooldownUntil = Date.now() + 1800;
@@ -1023,13 +1077,14 @@
                     />
                   </div>
                   <div class="slide">
-                    <PrivacyTab {micApps} {camApps} />
+                    <PrivacyTab {micApps} {camApps} {screenShareApps} {scratchpadCount} />
                   </div>
                   <div class="slide">
                     <NotificationsPage
                       items={notifications}
                       {dnd}
                       onToggleDnd={() => patchSettings({ dnd: !dnd })}
+                      onOpenSettings={openSettings}
                       onClearAll={() => (notifications = [])}
                       onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
                       onActivate={(item) => {
@@ -1115,6 +1170,8 @@
   }
   .cam-badge { background: rgba(166, 227, 161, 0.18); border: 1px solid rgba(166, 227, 161, 0.35); color: #a6e3a1; padding: 1px 5px; }
   .mic-badge { background: rgba(250, 179, 135, 0.18); border: 1px solid rgba(250, 179, 135, 0.35); color: #fab387; padding: 1px 5px; }
+  .share-badge { background: rgba(243, 139, 168, 0.18); border: 1px solid rgba(243, 139, 168, 0.35); color: #f38ba8; padding: 1px 5px; }
+  .scratch-badge { background: rgba(203, 166, 247, 0.18); border: 1px solid rgba(203, 166, 247, 0.35); color: #cba6f7; padding: 1px 5px; }
   .music-badge { background: rgba(245, 194, 231, 0.14); border: 1px solid rgba(245, 194, 231, 0.28); color: #f5c2e7; padding: 1px 6px 1px 3px; }
   .mini-art { width: 13px; height: 13px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
   .eq-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; }

@@ -69,9 +69,19 @@ pub struct MediaState {
 }
 
 #[derive(Serialize, Clone)]
+pub struct AppAudioStream {
+    pub id: String,
+    pub app: String,
+    pub volume: u32,
+    pub muted: bool,
+}
+
+#[derive(Serialize, Clone)]
 pub struct PrivacyState {
     pub mic_apps: Vec<String>,
     pub cam_apps: Vec<String>,
+    pub screen_share_apps: Vec<String>,
+    pub scratchpad_count: u32,
 }
 
 #[derive(Serialize, Clone)]
@@ -97,6 +107,16 @@ pub struct UserSettings {
     pub gesture_wheel: bool,
     pub media_osd: bool,
     pub privacy_osd: bool,
+    pub workspace_osd: bool,
+    pub battery_osd: bool,
+    pub bt_osd: bool,
+    pub watcher_osd: bool,
+    pub clock_timezone: String,
+    pub auto_location_sync: bool,
+    pub weather_enabled: bool,
+    pub weather_city: String,
+    pub weather_lat: f64,
+    pub weather_lon: f64,
     pub muted_apps: Vec<String>,
     pub target_monitor: String,
 }
@@ -114,6 +134,16 @@ impl Default for UserSettings {
             gesture_wheel: true,
             media_osd: true,
             privacy_osd: true,
+            workspace_osd: true,
+            battery_osd: true,
+            bt_osd: true,
+            watcher_osd: true,
+            clock_timezone: "local".to_string(),
+            auto_location_sync: false,
+            weather_enabled: true,
+            weather_city: "Jakarta".to_string(),
+            weather_lat: -6.2088,
+            weather_lon: 106.8456,
             muted_apps: Vec::new(),
             target_monitor: "Auto".to_string(),
         }

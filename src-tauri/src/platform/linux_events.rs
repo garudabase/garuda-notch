@@ -1,4 +1,4 @@
-use crate::models::{WatchEvent, WorkspaceInfo};
+use crate::models::{AppAudioStream, WatchEvent, WorkspaceInfo};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::process::Command;
@@ -186,4 +186,103 @@ pub fn open_local_path(path: &str) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("xdg-open failed: {e}"))
+}
+
+pub fn get_screen_share_and_scratchpad() -> (Vec<String>, u32) {
+    let mut share_apps = Vec::new();
+    if let Ok(out) = Command::new("pw-cli").args(["ls", "Node"]).output() {
+        if out.status.success() {
+            let text = String::from_utf8_lossy(&out.stdout);
+            for line in text.lines() {
+                let lower = line.to_ascii_lowercase();
+                if lower.contains("screencast") || lower.contains("xdg-desktop-portal") {
+                    if !share_apps.iter().any(|s| s == "ScreenCast") {
+                        share_apps.push("ScreenCast".to_string());
+                    }
+                }
+            }
+        }
+    }
+
+    let mut scratchpad = 0u32;
+    if let Ok(out) = Command::new("niri").args(["msg", "-j", "windows"]).output() {
+        if out.status.success() {
+            if let Ok(arr) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout) {
+                scratchpad = arr
+                    .iter()
+                    .filter(|w| w.get("workspace_id").map(|v| v.is_null()).unwrap_or(false))
+                    .count() as u32;
+            }
+        }
+    }
+    (share_apps, scratchpad)
+}
+
+pub fn list_app_audio() -> Vec<AppAudioStream> {
+    let Ok(out) = Command::new("pactl").args(["list", "sink-inputs"]).output() else {
+        return Vec::new();
+    };
+    if !out.status.success() {
+        return Vec::new();
+    }
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut streams = Vec::new();
+    let mut cur_id = String::new();
+    let mut cur_vol = 100u32;
+    let mut cur_muted = false;
+    let mut cur_app = String::new();
+
+    let flush = |id: &str, app: &str, vol: u32, muted: bool, out: &mut Vec<AppAudioStream>| {
+        if !id.is_empty() && !app.is_empty() {
+            out.push(AppAudioStream {
+                id: id.to_string(),
+                app: app.to_string(),
+                volume: vol.min(100),
+                muted,
+            });
+        }
+    };
+
+    for line in text.lines() {
+        let trimmed = line.trim();
+        if let Some(rest) = trimmed.strip_prefix("Sink Input #") {
+            flush(&cur_id, &cur_app, cur_vol, cur_muted, &mut streams);
+            cur_id = rest.trim().to_string();
+            cur_vol = 100;
+            cur_muted = false;
+            cur_app.clear();
+        } else if let Some(rest) = trimmed.strip_prefix("Mute:") {
+            cur_muted = rest.trim() == "yes";
+        } else if trimmed.starts_with("Volume:") {
+            if let Some(pct_pos) = trimmed.find('%') {
+                let before = &trimmed[..pct_pos];
+                if let Some(num_str) = before.split_whitespace().last() {
+                    if let Ok(v) = num_str.parse::<u32>() {
+                        cur_vol = v;
+                    }
+                }
+            }
+        } else if let Some(rest) = trimmed.strip_prefix("application.name = ") {
+            cur_app = rest.trim_matches('"').trim().to_string();
+        }
+    }
+    flush(&cur_id, &cur_app, cur_vol, cur_muted, &mut streams);
+    streams
+}
+
+pub fn set_app_volume(id: &str, volume: u32) -> Result<(), String> {
+    let vol = format!("{}%", volume.min(100));
+    let status = Command::new("pactl")
+        .args(["set-sink-input-volume", id, &vol])
+        .status()
+        .map_err(|e| format!("pactl failed: {e}"))?;
+    if status.success() { Ok(()) } else { Err("Failed to set app volume".to_string()) }
+}
+
+pub fn toggle_app_mute(id: &str) -> Result<(), String> {
+    let status = Command::new("pactl")
+        .args(["set-sink-input-mute", id, "toggle"])
+        .status()
+        .map_err(|e| format!("pactl failed: {e}"))?;
+    if status.success() { Ok(()) } else { Err("Failed to toggle app mute".to_string()) }
 }

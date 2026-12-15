@@ -24,9 +24,23 @@
   ];
 
   const KNOWN_APPS = ["Spotify", "Discord", "Brave", "Telegram", "Slack"];
+  const TIMEZONES = [
+    { id: "local", label: "System Local" },
+    { id: "Asia/Jakarta", label: "WIB (Jakarta)" },
+    { id: "Asia/Makassar", label: "WITA (Makassar)" },
+    { id: "Asia/Jayapura", label: "WIT (Jayapura)" },
+    { id: "UTC", label: "UTC" },
+    { id: "Asia/Tokyo", label: "Tokyo (JST)" },
+    { id: "Europe/London", label: "London (GMT/BST)" },
+    { id: "America/New_York", label: "New York (EST/EDT)" },
+  ];
   let activeTab = $state<TabId>("appearance");
   let monitors = $state<string[]>(["Auto", "eDP-1"]);
   let customApp = $state("");
+  let geoQuery = $state("");
+  let geoLoading = $state(false);
+  let geoError = $state("");
+  let geoResults = $state<Array<{ name: string; lat: number; lon: number }>>([]);
 
   const allMuteChips = $derived(Array.from(new Set([...KNOWN_APPS, ...settings.muted_apps])));
 
@@ -50,6 +64,71 @@
       patch({ muted_apps: [...settings.muted_apps, clean] });
     }
     customApp = "";
+  }
+
+  async function searchLocation(e: SubmitEvent) {
+    e.preventDefault();
+    const q = geoQuery.trim();
+    if (!q) return;
+    geoLoading = true;
+    geoError = "";
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(q)}&limit=4`,
+        { headers: { Accept: "application/json" } },
+      );
+      const data = (await res.json()) as Array<{ display_name: string; lat: string; lon: string }>;
+      geoResults = data.map((d) => ({
+        name: d.display_name.split(",").slice(0, 2).join(", "),
+        lat: Number(d.lat),
+        lon: Number(d.lon),
+      }));
+      if (geoResults.length === 0) geoError = "Lokasi tidak ditemukan";
+    } catch {
+      geoError = "Gagal mencari lokasi OSM";
+    } finally {
+      geoLoading = false;
+    }
+  }
+
+  function useGpsLocation() {
+    if (typeof navigator === "undefined" || !navigator.geolocation) {
+      geoError = "GPS tidak tersedia di browser ini";
+      return;
+    }
+    geoLoading = true;
+    geoError = "";
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(4));
+        const lon = Number(pos.coords.longitude.toFixed(4));
+        let city = `${lat}, ${lon}`;
+        let tz = settings.clock_timezone;
+        try {
+          const [nomRes, wxRes] = await Promise.all([
+            fetch(`https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lon}`),
+            fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&timezone=auto&forecast_days=1`),
+          ]);
+          const nom = (await nomRes.json()) as { address?: { city?: string; town?: string; county?: string; state?: string } };
+          city = nom.address?.city ?? nom.address?.town ?? nom.address?.county ?? nom.address?.state ?? city;
+          const wx = (await wxRes.json()) as { timezone?: string };
+          if (wx.timezone) tz = wx.timezone;
+        } catch {}
+        patch({
+          weather_city: city,
+          weather_lat: lat,
+          weather_lon: lon,
+          weather_enabled: true,
+          ...(settings.auto_location_sync ? { clock_timezone: tz } : {}),
+        });
+        geoLoading = false;
+      },
+      () => {
+        geoError = "Izin GPS ditolak atau gagal";
+        geoLoading = false;
+      },
+      { timeout: 6000 },
+    );
   }
 
   onMount(() => {
@@ -159,6 +238,22 @@
             <span>Show Camera & Mic alerts in pill</span>
             <input type="checkbox" checked={settings.privacy_osd} onchange={(e) => patch({ privacy_osd: e.currentTarget.checked })} />
           </label>
+          <label class="toggle-row">
+            <span>Workspace switch indicator (Niri)</span>
+            <input type="checkbox" checked={settings.workspace_osd} onchange={(e) => patch({ workspace_osd: e.currentTarget.checked })} />
+          </label>
+          <label class="toggle-row">
+            <span>Battery & charger alerts</span>
+            <input type="checkbox" checked={settings.battery_osd} onchange={(e) => patch({ battery_osd: e.currentTarget.checked })} />
+          </label>
+          <label class="toggle-row">
+            <span>Bluetooth connect / disconnect</span>
+            <input type="checkbox" checked={settings.bt_osd} onchange={(e) => patch({ bt_osd: e.currentTarget.checked })} />
+          </label>
+          <label class="toggle-row">
+            <span>Downloads & USB drive watcher</span>
+            <input type="checkbox" checked={settings.watcher_osd} onchange={(e) => patch({ watcher_osd: e.currentTarget.checked })} />
+          </label>
           <div class="group-label">Mute App OSD</div>
           <form class="mute-add" onsubmit={addCustomMute}>
             <input type="text" placeholder="Add app name to mute..." bind:value={customApp} />
@@ -174,6 +269,50 @@
           </div>
 
         {:else if activeTab === "system"}
+          <label class="toggle-row">
+            <span>Auto-refresh Timezone & Weather by GPS</span>
+            <input
+              type="checkbox"
+              checked={settings.auto_location_sync}
+              onchange={(e) => {
+                const on = e.currentTarget.checked;
+                patch({ auto_location_sync: on });
+                if (on) useGpsLocation();
+              }}
+            />
+          </label>
+
+          <div class="group-label">Clock Timezone</div>
+          <select class="tz-select" value={settings.clock_timezone} disabled={settings.auto_location_sync} onchange={(e) => patch({ clock_timezone: e.currentTarget.value })}>
+            {#each TIMEZONES as tz (tz.id)}
+              <option value={tz.id}>{tz.label}</option>
+            {/each}
+            {#if !TIMEZONES.some((t) => t.id === settings.clock_timezone)}
+              <option value={settings.clock_timezone}>{settings.clock_timezone} (GPS)</option>
+            {/if}
+          </select>
+
+          <div class="group-label">Weather (Open-Meteo + OSM)</div>
+          <label class="toggle-row">
+            <span>Show Weather Pill ({settings.weather_city})</span>
+            <input type="checkbox" checked={settings.weather_enabled} onchange={(e) => patch({ weather_enabled: e.currentTarget.checked })} />
+          </label>
+          <form class="mute-add" onsubmit={searchLocation}>
+            <input type="text" placeholder="Search city / area (OSM)..." bind:value={geoQuery} />
+            <button type="submit" disabled={geoLoading}>{geoLoading ? "..." : "Find"}</button>
+            <button type="button" class="gps-btn" onclick={useGpsLocation} disabled={geoLoading}>GPS</button>
+          </form>
+          {#if geoError}<div class="geo-err">{geoError}</div>{/if}
+          {#if geoResults.length > 0}
+            <div class="chips">
+              {#each geoResults as loc}
+                <button class="chip" onclick={() => { patch({ weather_city: loc.name, weather_lat: loc.lat, weather_lon: loc.lon, weather_enabled: true }); geoResults = []; }}>
+                  {loc.name}
+                </button>
+              {/each}
+            </div>
+          {/if}
+
           <div class="group-label">Target Monitor</div>
           <div class="seg-row">
             {#each monitors as m}
@@ -300,7 +439,14 @@
   .mute-add { display: flex; gap: 6px; }
   .mute-add input { flex: 1; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 6px 9px; color: #eae2d4; font: inherit; font-size: 10px; outline: none; }
   .mute-add input:focus { border-color: #89b4fa; }
-  .mute-add button { width: 28px; border: none; border-radius: 8px; background: rgba(137, 180, 250, 0.22); color: #89b4fa; font: inherit; font-weight: 700; cursor: pointer; }
+  .mute-add button { padding: 0 10px; border: none; border-radius: 8px; background: rgba(137, 180, 250, 0.22); color: #89b4fa; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer; }
+  .mute-add button.gps-btn { background: rgba(166, 227, 161, 0.2); color: #a6e3a1; }
+  .tz-select {
+    width: 100%; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 8px; padding: 7px 9px; color: #eae2d4; font: inherit; font-size: 10.5px; outline: none;
+  }
+  .tz-select option { background: #141318; color: #eae2d4; }
+  .geo-err { font-size: 10px; color: #f38ba8; }
   .chip {
     padding: 5px 10px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.12);
     background: rgba(255, 255, 255, 0.07); color: #eae2d4; font: inherit; font-size: 10px; cursor: pointer;

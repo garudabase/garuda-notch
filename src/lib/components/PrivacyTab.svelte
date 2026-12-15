@@ -4,55 +4,75 @@
   interface Props {
     micApps: string[];
     camApps: string[];
+    screenShareApps?: string[];
+    scratchpadCount?: number;
   }
 
-  let { micApps, camApps }: Props = $props();
+  let { micApps, camApps, screenShareApps = [], scratchpadCount = 0 }: Props = $props();
 </script>
 
 <div class="privacy-wrap">
-  <div class="card" class:mic-on={micApps.length > 0}>
-    <div class="row">
-      <span class="title icon-row"><Icon name="mic" size={12} color="#fab387" /> Microphone</span>
-      <span class="badge" class:mic={micApps.length > 0}>
-        {micApps.length > 0 ? "In Use" : "Idle"}
-      </span>
+  <div class="grid-2">
+    <div class="card" class:mic-on={micApps.length > 0}>
+      <div class="row">
+        <span class="title icon-row"><Icon name="mic" size={12} color="#fab387" /> Mic</span>
+        <span class="badge" class:mic={micApps.length > 0}>{micApps.length > 0 ? "In Use" : "Idle"}</span>
+      </div>
+      <div class="sub">{micApps.length > 0 ? micApps.join(", ") : "Idle"}</div>
     </div>
-    <div class="sub">
-      {micApps.length > 0 ? micApps.join(", ") : "No app using microphone"}
+
+    <div class="card" class:cam-on={camApps.length > 0}>
+      <div class="row">
+        <span class="title icon-row"><Icon name="cam" size={12} color="#a6e3a1" /> Camera</span>
+        <span class="badge" class:cam={camApps.length > 0}>{camApps.length > 0 ? "In Use" : "Idle"}</span>
+      </div>
+      <div class="sub">{camApps.length > 0 ? camApps.join(", ") : "Idle"}</div>
     </div>
   </div>
 
-  <div class="card" class:cam-on={camApps.length > 0}>
-    <div class="row">
-      <span class="title icon-row"><Icon name="cam" size={12} color="#a6e3a1" /> Camera</span>
-      <span class="badge" class:cam={camApps.length > 0}>
-        {camApps.length > 0 ? "In Use" : "Idle"}
-      </span>
+  <div class="grid-2">
+    <div class="card" class:share-on={screenShareApps.length > 0}>
+      <div class="row">
+        <span class="title icon-row"><Icon name="screen" size={12} color="#f38ba8" /> Screen Share</span>
+        <span class="badge" class:share={screenShareApps.length > 0}>{screenShareApps.length > 0 ? "Live" : "Off"}</span>
+      </div>
+      <div class="sub">{screenShareApps.length > 0 ? screenShareApps.join(", ") : "Not sharing"}</div>
     </div>
-    <div class="sub">
-      {camApps.length > 0 ? camApps.join(", ") : "No app using camera"}
+
+    <div class="card" class:scratch-on={scratchpadCount > 0}>
+      <div class="row">
+        <span class="title icon-row"><Icon name="scratchpad" size={12} color="#cba6f7" /> Scratchpad</span>
+        <span class="badge" class:scratch={scratchpadCount > 0}>{scratchpadCount > 0 ? `${scratchpadCount} hidden` : "Empty"}</span>
+      </div>
+      <div class="sub">{scratchpadCount > 0 ? "Niri scratchpad active" : "No hidden windows"}</div>
     </div>
   </div>
 </div>
 
 <style>
-  .privacy-wrap { display: flex; flex-direction: column; gap: 8px; }
+  .privacy-wrap { display: flex; flex-direction: column; gap: 8px; height: 100%; }
+  .grid-2 { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   .card {
     background: rgba(255, 255, 255, 0.08);
     border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 10px;
-    padding: 12px;
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
+    justify-content: space-between;
     gap: 6px;
   }
   .card.mic-on { border-color: rgba(250, 179, 135, 0.45); }
   .card.cam-on { border-color: rgba(166, 227, 161, 0.45); }
+  .card.share-on { border-color: rgba(243, 139, 168, 0.45); }
+  .card.scratch-on { border-color: rgba(203, 166, 247, 0.45); }
   .row { display: flex; justify-content: space-between; align-items: center; }
   .title { font-size: 11px; font-weight: 700; }
   .icon-row { display: inline-flex; align-items: center; gap: 5px; }
   .badge { font-size: 10px; color: #9e9689; font-weight: 700; }
   .badge.mic { color: #fab387; }
   .badge.cam { color: #a6e3a1; }
-  .sub { font-size: 10px; color: #9e9689; }
+  .badge.share { color: #f38ba8; }
+  .badge.scratch { color: #cba6f7; }
+  .sub { font-size: 10px; color: #9e9689; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 </style>

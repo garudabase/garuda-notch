@@ -1,6 +1,7 @@
 <script lang="ts">
-  import { safeInvoke, type ClipItem } from "../ipc";
+  import { safeInvoke, type AppAudioStream, type ClipItem } from "../ipc";
   import Icon from "./Icon.svelte";
+  import Slider from "./Slider.svelte";
 
   interface Props {
     powerProfile: "balanced" | "performance" | "power-saver";
@@ -11,17 +12,24 @@
     onToggleCaffeine: () => void;
     onToggleDark: () => void;
     onToggleDnd: () => void;
+    onOpenSettings?: () => void;
     onActionToast: (msg: string) => void;
   }
 
   let {
     powerProfile, caffeine, darkMode, dnd,
-    onCyclePower, onToggleCaffeine, onToggleDark, onToggleDnd, onActionToast,
+    onCyclePower, onToggleCaffeine, onToggleDark, onToggleDnd, onOpenSettings = () => {}, onActionToast,
   }: Props = $props();
 
-  let subView = $state<"main" | "clip">("main");
+  let subView = $state<"main" | "clip" | "mixer">("main");
   let clips = $state<ClipItem[]>([]);
   let clipLoading = $state(false);
+  let appStreams = $state<AppAudioStream[]>([
+    { id: "1", app: "Spotify", volume: 82, muted: false },
+    { id: "2", app: "Firefox", volume: 65, muted: false },
+    { id: "3", app: "Discord", volume: 90, muted: false },
+  ]);
+  let mixerLoading = $state(false);
 
   const SAMPLE_IMG_THUMB =
     "data:image/svg+xml;utf8," +
@@ -59,6 +67,25 @@
     await safeInvoke("clear_clipboard_history");
     clips = [];
   }
+
+  async function openMixerView() {
+    subView = "mixer";
+    mixerLoading = true;
+    const minWait = new Promise((r) => setTimeout(r, 180));
+    const [res] = await Promise.all([safeInvoke<AppAudioStream[]>("list_app_audio"), minWait]);
+    if (res) appStreams = res;
+    mixerLoading = false;
+  }
+
+  function setAppVol(id: string, volume: number) {
+    appStreams = appStreams.map((s) => (s.id === id ? { ...s, volume } : s));
+    void safeInvoke("set_app_volume", { id, volume });
+  }
+
+  function toggleAppMute(id: string) {
+    appStreams = appStreams.map((s) => (s.id === id ? { ...s, muted: !s.muted } : s));
+    void safeInvoke("toggle_app_mute", { id });
+  }
 </script>
 
 {#if subView === "main"}
@@ -84,10 +111,52 @@
         <Icon name="clip" size={16} color="#74c7ec" />
         <span>Clip</span>
       </button>
+      <button class="tile" onclick={openMixerView}>
+        <Icon name="sliders" size={16} color="#cba6f7" />
+        <span>Mixer</span>
+      </button>
       <button class="tile" class:dnd-active={dnd} onclick={onToggleDnd}>
         <Icon name="bell" size={16} color={dnd ? "#f38ba8" : "#f9e2af"} />
         <span>{dnd ? "DND On" : "DND"}</span>
       </button>
+      <button class="tile" onclick={onOpenSettings}>
+        <Icon name="settings" size={16} color="#a6e3a1" />
+        <span>Prefs</span>
+      </button>
+    </div>
+  </div>
+{:else if subView === "mixer"}
+  <div class="sub-wrap">
+    <div class="row-between">
+      <button class="link-btn icon-row" onclick={() => (subView = "main")}><Icon name="back" size={12} /> App Volume Mixer ({appStreams.length})</button>
+    </div>
+    <div class="clip-list" onwheel={(e) => e.stopPropagation()}>
+      {#if mixerLoading}
+        {#each [0, 1, 2] as i (i)}
+          <div class="clip-row skel"><span class="sk" style:width={`${[65, 80, 52][i]}%`}></span></div>
+        {/each}
+      {:else if appStreams.length === 0}
+        <div class="empty">No active audio streams</div>
+      {:else}
+        {#each appStreams as stream (stream.id)}
+          <div class="mix-row">
+            <div class="mix-top">
+              <button class="link-btn icon-row" onclick={() => toggleAppMute(stream.id)}>
+                <Icon name={stream.muted ? "muted" : "volume"} size={11} color={stream.muted ? "#f38ba8" : "#cba6f7"} />
+                <span>{stream.app}</span>
+              </button>
+              <span class="mix-pct">{stream.muted ? "Muted" : `${stream.volume}%`}</span>
+            </div>
+            <Slider
+              value={stream.muted ? 0 : stream.volume}
+              ariaLabel={`${stream.app} volume`}
+              gradient="linear-gradient(90deg, #cba6f7, #89b4fa)"
+              glow="rgba(203, 166, 247, 0.45)"
+              onChange={(v) => setAppVol(stream.id, v)}
+            />
+          </div>
+        {/each}
+      {/if}
     </div>
   </div>
 {:else}
@@ -127,7 +196,14 @@
   .link-btn { font-size: 11px; font-weight: 700; color: #eae2d4; background: none; border: none; padding: 0; font-family: inherit; cursor: pointer; }
   .icon-row { display: inline-flex; align-items: center; gap: 5px; }
 
-  .toggles-grid { flex: 1; display: grid; grid-template-columns: repeat(3, 1fr); grid-auto-rows: 1fr; gap: 8px; }
+  .toggles-grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 7px; }
+  .mix-row {
+    display: flex; flex-direction: column; gap: 5px;
+    background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 8px; padding: 7px 9px;
+  }
+  .mix-top { display: flex; justify-content: space-between; align-items: center; }
+  .mix-pct { font-size: 9.5px; color: #9e9689; font-weight: 700; }
   .tile {
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);

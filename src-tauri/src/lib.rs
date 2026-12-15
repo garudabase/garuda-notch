@@ -129,6 +129,21 @@ fn open_local_path(path: String) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_app_audio() -> Vec<models::AppAudioStream> {
+    platform::list_app_audio()
+}
+
+#[tauri::command]
+fn set_app_volume(id: String, volume: u32) -> Result<(), String> {
+    platform::set_app_volume(&id, volume)
+}
+
+#[tauri::command]
+fn toggle_app_mute(id: String) -> Result<(), String> {
+    platform::toggle_app_mute(&id)
+}
+
+#[tauri::command]
 fn get_notch_snapshot(state: State<'_, AppState>) -> Result<NotchSnapshot, String> {
     let stats = collect_system_stats(&state)?;
     let (volume, muted) = platform::get_audio();
@@ -458,7 +473,10 @@ pub fn run() {
             set_notch_expanded,
             focus_niri_workspace,
             poll_watch_events,
-            open_local_path
+            open_local_path,
+            list_app_audio,
+            set_app_volume,
+            toggle_app_mute
         ])
         .run(tauri::generate_context!())
         .expect("error while running garuda-notch");
