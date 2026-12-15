@@ -92,12 +92,12 @@
 
     <button class="card clickable wifi-card" onclick={() => (pickerMode = "wifi")}>
       <div class="title wifi-t icon-row"><Icon name="wifi" size={12} /> {wifiSsid}</div>
-      <div class="sub">{netSpeed || "Tap for networks"}</div>
+      <div class="sub">{netSpeed || "Disconnected"}</div>
     </button>
 
     <button class="card clickable bt-card" onclick={() => (pickerMode = "bt")}>
       <div class="title bt-t icon-row" class:accent={btOn}><Icon name="bluetooth" size={12} /> Bluetooth</div>
-      <div class="sub">{!btOn ? "Off • Tap" : btDevice || "On • Tap"}</div>
+      <div class="sub">{!btOn ? "Off" : btDevice || "On"}</div>
     </button>
 
     <div class="card vol-card">

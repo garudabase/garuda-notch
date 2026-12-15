@@ -101,7 +101,13 @@
 
   <div class="list" onwheel={(e) => e.stopPropagation()}>
     {#if loading}
-      <div class="empty">Scanning...</div>
+      {#each [0, 1, 2, 3] as i (i)}
+        <div class="row skel" style:animation-delay={`${i * 90}ms`}>
+          <span class="sk sk-icon"></span>
+          <span class="sk sk-name" style:width={`${[62, 48, 70, 40][i]}%`}></span>
+          <span class="sk sk-meta"></span>
+        </div>
+      {/each}
     {:else if mode === "wifi"}
       {#if wifiList.length === 0}
         <div class="empty">No Wi-Fi networks found</div>
@@ -166,4 +172,17 @@
   .pw-row input { flex: 1; background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(137, 180, 250, 0.4); border-radius: 6px; padding: 4px 6px; color: #eae2d4; font: inherit; font-size: 10px; outline: none; }
   .pw-row button { background: rgba(137, 180, 250, 0.25); border: none; border-radius: 6px; padding: 0 8px; color: #89b4fa; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
   .empty { margin: auto; padding: 26px 0; font-size: 10px; color: #9e9689; text-align: center; }
+
+  .row.skel { cursor: default; pointer-events: none; animation: skPulse 1.2s ease-in-out infinite; }
+  .sk {
+    display: block; height: 8px; border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.07) 100%);
+    background-size: 200% 100%;
+    animation: skShimmer 1.3s linear infinite;
+  }
+  .sk-icon { width: 11px; height: 11px; border-radius: 3px; flex-shrink: 0; }
+  .sk-name { flex: none; }
+  .sk-meta { width: 26px; margin-left: auto; flex-shrink: 0; }
+  @keyframes skShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+  @keyframes skPulse { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
 </style>

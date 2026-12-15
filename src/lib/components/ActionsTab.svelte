@@ -28,10 +28,13 @@
 
   let subView = $state<"main" | "clip">("main");
   let clips = $state<ClipItem[]>([]);
+  let clipLoading = $state(false);
 
   async function openClipView() {
     subView = "clip";
+    clipLoading = true;
     clips = (await safeInvoke<ClipItem[]>("list_clipboard")) ?? [];
+    clipLoading = false;
   }
 
   async function pickClip(item: ClipItem) {
@@ -112,7 +115,13 @@
       {#if clips.length > 0}<button class="mini-btn" onclick={wipeClips}>Wipe</button>{/if}
     </div>
     <div class="clip-list" onwheel={(e) => e.stopPropagation()}>
-      {#if clips.length === 0}
+      {#if clipLoading}
+        {#each [0, 1, 2, 3] as i (i)}
+          <div class="clip-row skel">
+            <span class="sk" style:width={`${[78, 55, 68, 42][i]}%`}></span>
+          </div>
+        {/each}
+      {:else if clips.length === 0}
         <div class="empty">Clipboard history is empty</div>
       {:else}
         {#each clips as item (item.id)}
@@ -159,4 +168,12 @@
   .clip-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
   .img-tag { background: rgba(116, 199, 236, 0.2); color: #74c7ec; font-size: 8px; font-weight: 700; padding: 1px 4px; border-radius: 4px; flex-shrink: 0; }
   .empty { font-size: 10px; color: #9e9689; text-align: center; padding: 28px 0; }
+  .clip-row.skel { cursor: default; pointer-events: none; height: 26px; }
+  .sk {
+    display: block; height: 8px; border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.07) 100%);
+    background-size: 200% 100%;
+    animation: skShimmer 1.3s linear infinite;
+  }
+  @keyframes skShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 </style>
