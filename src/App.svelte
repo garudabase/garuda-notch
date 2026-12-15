@@ -246,9 +246,13 @@
   async function handleDrop(e: DragEvent) {
     e.preventDefault();
     dropActive = false;
-    dropCooldownUntil = Date.now() + 700;
+    dropCooldownUntil = Date.now() + 2000;
     void setExpanded(false);
-    const label = await copyDroppedData(e.dataTransfer);
+    // Extract DataTransfer payload synchronously before any await
+    const label = await copyDroppedData(e.dataTransfer, (progress) => {
+      showBanner(progress, 4000, "clip", "#89b4fa");
+    });
+    dropCooldownUntil = Date.now() + 900;
     if (label) showBanner(label, 2400, "clip", "#a6e3a1");
   }
 
@@ -292,11 +296,13 @@
           dropActive = false;
         } else if (ev.payload.type === "drop") {
           dropActive = false;
-          dropCooldownUntil = Date.now() + 700;
+          dropCooldownUntil = Date.now() + 2000;
           void setExpanded(false);
           const firstPath = ev.payload.paths[0];
           if (firstPath) {
+            showBanner("Copying...", 4000, "clip", "#89b4fa");
             const label = await safeInvoke<string>("copy_clipboard_path", { path: firstPath });
+            dropCooldownUntil = Date.now() + 900;
             showBanner(label ?? "File Copied!", 2400, "clip", "#a6e3a1");
           }
         }

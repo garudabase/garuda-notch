@@ -235,6 +235,16 @@ pub fn copy_file_path(path_or_uri: &str) -> Result<String, String> {
     }
 }
 
+pub fn copy_image_url(url: &str) -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::copy_image_url(url);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = url;
+        Ok("Image Copied!".to_string())
+    }
+}
+
 pub fn list_clipboard(limit: usize) -> Vec<ClipItem> {
     #[cfg(target_os = "linux")]
     return linux_clipboard_power::list_clipboard(limit);

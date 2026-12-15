@@ -91,10 +91,42 @@ fn image_mime_for_path(path: &Path) -> Option<&'static str> {
         "jpg" | "jpeg" => Some("image/jpeg"),
         "webp" => Some("image/webp"),
         "gif" => Some("image/gif"),
+        "avif" => Some("image/avif"),
         "bmp" => Some("image/bmp"),
         "svg" => Some("image/svg+xml"),
         _ => None,
     }
+}
+
+fn ensure_png_bytes(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.starts_with(b"\x89PNG\r\n\x1a\n") {
+        return Some(bytes.to_vec());
+    }
+    let mut child = Command::new("magick")
+        .args(["-[0]", "png:-"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    if let Some(mut stdin) = child.stdin.take() {
+        let _ = stdin.write_all(bytes);
+    }
+    let out = child.wait_with_output().ok()?;
+    if out.status.success() && out.stdout.starts_with(b"\x89PNG\r\n\x1a\n") {
+        Some(out.stdout)
+    } else {
+        None
+    }
+}
+
+fn copy_image_bytes(fallback_mime: &str, bytes: &[u8]) -> Result<String, String> {
+    if let Some(png) = ensure_png_bytes(bytes) {
+        wl_copy_bytes(Some("image/png"), &png)?;
+    } else {
+        wl_copy_bytes(Some(fallback_mime), bytes)?;
+    }
+    Ok("Image Copied!".to_string())
 }
 
 pub fn copy_text(text: &str) -> Result<String, String> {
@@ -105,16 +137,49 @@ pub fn copy_text(text: &str) -> Result<String, String> {
 pub fn copy_bytes_base64(mime: &str, data_b64: &str) -> Result<String, String> {
     let bytes = decode_base64(data_b64)?;
     let clean_mime = if mime.trim().is_empty() { "application/octet-stream" } else { mime.trim() };
-    wl_copy_bytes(Some(clean_mime), &bytes)?;
     if clean_mime.starts_with("image/") {
-        Ok("Image Copied!".to_string())
-    } else {
-        Ok("File Copied!".to_string())
+        return copy_image_bytes(clean_mime, &bytes);
     }
+    wl_copy_bytes(Some(clean_mime), &bytes)?;
+    Ok("File Copied!".to_string())
+}
+
+pub fn copy_image_url(url: &str) -> Result<String, String> {
+    let trimmed = url.trim();
+    if !trimmed.starts_with("https://") && !trimmed.starts_with("http://") {
+        return Err("only http/https image URLs are supported".to_string());
+    }
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--max-time",
+            "10",
+            "--max-filesize",
+            "25000000",
+            "-A",
+            "Mozilla/5.0",
+            "--",
+            trimmed,
+        ])
+        .output()
+        .map_err(|e| format!("curl failed: {e}"))?;
+    if !out.status.success() || out.stdout.is_empty() {
+        return Err("failed to download image".to_string());
+    }
+    let png = ensure_png_bytes(&out.stdout)
+        .ok_or_else(|| "downloaded URL is not a valid image".to_string())?;
+    wl_copy_bytes(Some("image/png"), &png)?;
+    Ok("Image Copied!".to_string())
 }
 
 pub fn copy_file_path(path_or_uri: &str) -> Result<String, String> {
     let first = path_or_uri.lines().find(|l| !l.trim().is_empty() && !l.starts_with('#')).unwrap_or(path_or_uri).trim();
+    if first.starts_with("https://") || first.starts_with("http://") {
+        if let Ok(msg) = copy_image_url(first) {
+            return Ok(msg);
+        }
+        return copy_text(first);
+    }
     let raw_path = first
         .strip_prefix("file://localhost")
         .or_else(|| first.strip_prefix("file://"))
@@ -124,8 +189,7 @@ pub fn copy_file_path(path_or_uri: &str) -> Result<String, String> {
     if path.is_file() {
         if let Some(img_mime) = image_mime_for_path(path) {
             let bytes = fs::read(path).map_err(|e| format!("read image failed: {e}"))?;
-            wl_copy_bytes(Some(img_mime), &bytes)?;
-            return Ok("Image Copied!".to_string());
+            return copy_image_bytes(img_mime, &bytes);
         }
         let uri = format!("file://{decoded}\r\n");
         wl_copy_bytes(Some("text/uri-list"), uri.as_bytes())?;

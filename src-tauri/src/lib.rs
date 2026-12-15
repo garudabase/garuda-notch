@@ -227,6 +227,11 @@ fn copy_clipboard_path(path: String) -> Result<String, String> {
 }
 
 #[tauri::command]
+fn copy_clipboard_image_url(url: String) -> Result<String, String> {
+    platform::copy_image_url(&url)
+}
+
+#[tauri::command]
 fn list_clipboard() -> Vec<ClipItem> {
     platform::list_clipboard(25)
 }
@@ -291,6 +296,7 @@ pub fn run() {
             copy_clipboard_text,
             copy_clipboard_data,
             copy_clipboard_path,
+            copy_clipboard_image_url,
             list_clipboard,
             activate_clipboard_item,
             clear_clipboard_history,

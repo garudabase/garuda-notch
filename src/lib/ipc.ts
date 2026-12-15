@@ -79,10 +79,38 @@ function readFileAsDataUrl(file: File): Promise<string> {
   });
 }
 
-export async function copyDroppedData(dt: DataTransfer | null): Promise<string | null> {
+const IMG_EXT_RE = /\.(png|jpe?g|webp|gif|avif|bmp|svg)(\?|#|$)/i;
+
+function firstUri(uriList: string): string {
+  return uriList
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .find((l) => l.length > 0 && !l.startsWith("#")) ?? "";
+}
+
+function extractHtmlImgSrc(html: string, baseUri: string): string | null {
+  if (!/<img\b/i.test(html)) return null;
+  const match = html.match(/<img\b[^>]*?\bsrc=["']([^"']+)["']/i);
+  const raw = match?.[1]?.trim().replace(/&amp;/g, "&");
+  if (!raw) return null;
+  if (raw.startsWith("data:image/") || raw.startsWith("http://") || raw.startsWith("https://") || raw.startsWith("file://")) {
+    return raw;
+  }
+  if (baseUri.startsWith("http://") || baseUri.startsWith("https://")) {
+    try {
+      return new URL(raw, baseUri).href;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function copyDroppedData(dt: DataTransfer | null, onProgress?: (msg: string) => void): Promise<string | null> {
   if (!dt) return null;
   if (dt.files && dt.files.length > 0) {
     const file = dt.files[0];
+    onProgress?.(file.type.startsWith("image/") ? "Copying Image..." : "Copying File...");
     const dataUrl = await readFileAsDataUrl(file).catch(() => "");
     if (dataUrl) {
       const res = await safeInvoke<string>("copy_clipboard_data", {
@@ -92,13 +120,46 @@ export async function copyDroppedData(dt: DataTransfer | null): Promise<string |
       if (res) return res;
     }
   }
-  const uriList = dt.getData("text/uri-list")?.trim();
-  if (uriList) {
-    const res = await safeInvoke<string>("copy_clipboard_path", { path: uriList });
-    if (res) return res;
+
+  const uri = firstUri(dt.getData("text/uri-list") ?? "");
+  const html = dt.getData("text/html") ?? "";
+  const imgSrc = extractHtmlImgSrc(html, uri);
+
+  if (imgSrc) {
+    if (imgSrc.startsWith("data:image/")) {
+      const mime = imgSrc.slice(5).split(";")[0] || "image/png";
+      onProgress?.("Copying Image...");
+      const res = await safeInvoke<string>("copy_clipboard_data", { mime, dataB64: imgSrc });
+      if (res) return res;
+    } else if (imgSrc.startsWith("http://") || imgSrc.startsWith("https://")) {
+      onProgress?.("Copying Image...");
+      const res = await safeInvoke<string>("copy_clipboard_image_url", { url: imgSrc });
+      if (res) return res;
+    } else if (imgSrc.startsWith("file://")) {
+      const res = await safeInvoke<string>("copy_clipboard_path", { path: imgSrc });
+      if (res) return res;
+    }
   }
-  const text = dt.getData("text/plain");
+
+  if (uri) {
+    if (uri.startsWith("file://") || uri.startsWith("/")) {
+      const res = await safeInvoke<string>("copy_clipboard_path", { path: uri });
+      if (res) return res;
+    } else if ((uri.startsWith("http://") || uri.startsWith("https://")) && IMG_EXT_RE.test(uri)) {
+      onProgress?.("Copying Image...");
+      const res = await safeInvoke<string>("copy_clipboard_image_url", { url: uri });
+      if (res) return res;
+    }
+  }
+
+  const text = dt.getData("text/plain") || uri;
   if (text) {
+    const trimmed = text.trim();
+    if ((trimmed.startsWith("http://") || trimmed.startsWith("https://")) && !/\s/.test(trimmed) && IMG_EXT_RE.test(trimmed)) {
+      onProgress?.("Copying Image...");
+      const imgRes = await safeInvoke<string>("copy_clipboard_image_url", { url: trimmed });
+      if (imgRes) return imgRes;
+    }
     const res = await safeInvoke<string>("copy_clipboard_text", { text });
     if (res) return res;
     await navigator.clipboard.writeText(text).catch(() => {});
