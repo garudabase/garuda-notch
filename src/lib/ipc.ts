@@ -29,6 +29,7 @@ export interface NotchSnapshot {
   media: {
     title: string;
     artist: string;
+    art_url: string;
     playing: boolean;
     progress: number;
     has_player: boolean;

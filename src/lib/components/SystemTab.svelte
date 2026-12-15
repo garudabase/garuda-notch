@@ -16,6 +16,7 @@
     muted: boolean;
     mediaTitle: string;
     mediaArtist: string;
+    mediaArt?: string;
     mediaPlaying: boolean;
     mediaProgress: number;
     batteryPercent: number;
@@ -31,7 +32,7 @@
 
   let {
     cpuPercent, cpuTemp, cpuName, ramText, diskText, wifiSsid, netSpeed,
-    btOn, btDevice, volume, muted, mediaTitle, mediaArtist, mediaPlaying,
+    btOn, btDevice, volume, muted, mediaTitle, mediaArtist, mediaArt = "", mediaPlaying,
     mediaProgress, batteryPercent, batteryStatus,
     onToggleMute, onVolumeChange, onToggleBt, onMediaPlayPause, onMediaPrev, onMediaNext, onSeek,
   }: Props = $props();
@@ -82,7 +83,13 @@
   <div class="bottom-row">
     <div class="card media-card">
       <div class="media-top">
-        <div class="art"><Icon name="media" size={14} color="#11111b" /></div>
+        <div class="art">
+          {#if mediaArt}
+            <img class="art-img" src={mediaArt} alt="" />
+          {:else}
+            <Icon name="media" size={14} color="#11111b" />
+          {/if}
+        </div>
         <div class="media-meta">
           <div class="title">{mediaTitle}</div>
           <div class="sub">{mediaArtist}</div>
@@ -149,7 +156,8 @@
 
   .media-card { display: flex; flex-direction: column; gap: 6px; padding: 7px 10px; }
   .media-top { display: flex; align-items: center; gap: 8px; }
-  .art { width: 28px; height: 28px; border-radius: 6px; background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa); color: #11111b; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; }
+  .art { width: 28px; height: 28px; border-radius: 6px; background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa); color: #11111b; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; overflow: hidden; }
+  .art-img { width: 100%; height: 100%; object-fit: cover; display: block; }
   .media-meta { flex: 1; min-width: 0; }
   .controls { display: flex; gap: 4px; }
   .controls button { background: none; border: none; color: #eae2d4; cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }

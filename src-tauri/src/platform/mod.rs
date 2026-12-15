@@ -154,6 +154,7 @@ pub fn get_media_state() -> MediaState {
     MediaState {
         title: "No media playing".to_string(),
         artist: "Media".to_string(),
+        art_url: String::new(),
         playing: false,
         progress: 0.0,
         has_player: false,

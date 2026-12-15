@@ -55,6 +55,7 @@
   let darkMode = $state(true);
   let mediaTitle = $state("No media playing");
   let mediaArtist = $state("MPRIS / Media");
+  let mediaArt = $state("");
   let mediaPlaying = $state(false);
   let mediaProgress = $state(0);
   let micApps = $state<string[]>([]);
@@ -174,6 +175,7 @@
     darkMode = snap.connectivity.dark_mode;
     mediaTitle = snap.media.title;
     mediaArtist = snap.media.artist;
+    mediaArt = snap.media.art_url;
     mediaPlaying = snap.media.playing;
     mediaProgress = snap.media.progress;
     micApps = snap.privacy.mic_apps;
@@ -403,6 +405,7 @@
                       {muted}
                       {mediaTitle}
                       {mediaArtist}
+                      {mediaArt}
                       {mediaPlaying}
                       {mediaProgress}
                       batteryPercent={stats.battery_percent}

@@ -178,6 +178,7 @@ pub fn get_media_state() -> MediaState {
         return MediaState {
             title: "No media playing".to_string(),
             artist: "MPRIS / Media".to_string(),
+            art_url: String::new(),
             playing: false,
             progress: 0.0,
             has_player: false,
@@ -186,7 +187,7 @@ pub fn get_media_state() -> MediaState {
     let playing = status == "Playing";
     let meta = run_cmd(
         "playerctl",
-        &["metadata", "--format", "{{title}}\t{{artist}}\t{{mpris:length}}\t{{position}}"],
+        &["metadata", "--format", "{{title}}\t{{artist}}\t{{mpris:length}}\t{{position}}\t{{mpris:artUrl}}"],
     )
     .unwrap_or_default();
     let parts: Vec<&str> = meta.split('\t').collect();
@@ -194,11 +195,17 @@ pub fn get_media_state() -> MediaState {
     let artist = parts.get(1).copied().filter(|s| !s.is_empty()).unwrap_or("Unknown Artist").to_string();
     let len_us = parts.get(2).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
     let pos_us = parts.get(3).and_then(|s| s.parse::<f64>().ok()).unwrap_or(0.0);
+    let art_url = parts
+        .get(4)
+        .copied()
+        .map(super::linux_clipboard_power::resolve_art_url)
+        .unwrap_or_default();
     let progress = if len_us > 0.0 { (pos_us / len_us).clamp(0.0, 1.0) } else { 0.0 };
 
     MediaState {
         title,
         artist,
+        art_url,
         playing,
         progress,
         has_player: true,

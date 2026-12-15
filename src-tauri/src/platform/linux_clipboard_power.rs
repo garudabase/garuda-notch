@@ -3,6 +3,69 @@ use std::fs;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::{Mutex, OnceLock};
+
+static ART_CACHE: OnceLock<Mutex<(String, String)>> = OnceLock::new();
+const B64_CHARS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn encode_base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(B64_CHARS[((n >> 18) & 63) as usize] as char);
+        out.push(B64_CHARS[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { B64_CHARS[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { B64_CHARS[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+fn sniff_image_mime(bytes: &[u8]) -> &'static str {
+    if bytes.starts_with(b"\x89PNG") {
+        "image/png"
+    } else if bytes.starts_with(b"\xFF\xD8\xFF") {
+        "image/jpeg"
+    } else if bytes.len() >= 12 && &bytes[0..4] == b"RIFF" && &bytes[8..12] == b"WEBP" {
+        "image/webp"
+    } else if bytes.starts_with(b"GIF8") {
+        "image/gif"
+    } else {
+        "image/png"
+    }
+}
+
+pub(super) fn resolve_art_url(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return String::new();
+    }
+    if trimmed.starts_with("https://") || trimmed.starts_with("http://") || trimmed.starts_with("data:image/") {
+        return trimmed.to_string();
+    }
+    let cache = ART_CACHE.get_or_init(|| Mutex::new((String::new(), String::new())));
+    if let Ok(guard) = cache.lock() {
+        if guard.0 == trimmed {
+            return guard.1.clone();
+        }
+    }
+    let path_str = trimmed
+        .strip_prefix("file://localhost")
+        .or_else(|| trimmed.strip_prefix("file://"))
+        .unwrap_or(trimmed);
+    let decoded = percent_decode(path_str);
+    let Ok(bytes) = fs::read(&decoded) else { return String::new() };
+    if bytes.is_empty() || bytes.len() > 5_000_000 {
+        return String::new();
+    }
+    let data_uri = format!("data:{};base64,{}", sniff_image_mime(&bytes), encode_base64(&bytes));
+    if let Ok(mut guard) = cache.lock() {
+        *guard = (trimmed.to_string(), data_uri.clone());
+    }
+    data_uri
+}
 
 fn b64_val(b: u8) -> Option<u8> {
     match b {

@@ -45,6 +45,7 @@ pub struct ConnectivityState {
 pub struct MediaState {
     pub title: String,
     pub artist: String,
+    pub art_url: String,
     pub playing: bool,
     pub progress: f64,
     pub has_player: bool,
