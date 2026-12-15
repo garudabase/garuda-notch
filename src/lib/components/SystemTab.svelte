@@ -48,6 +48,11 @@
   let mediaFocus = $state(false);
   let statDetailOpen = $state(false);
 
+  const ramPct = $derived(ramText.match(/(\d+%)/)?.[1] ?? "");
+  const diskPct = $derived(diskText.match(/(\d+%)/)?.[1] ?? "");
+  const ramSub = $derived(ramText.replace(/\s*\(\d+%\)/, ""));
+  const diskSub = $derived(diskText.replace(/\s*\(\d+%\)/, ""));
+
   function marqueeOnHover(node: HTMLElement) {
     const card = node.closest(".card") ?? node;
     const enter = () => {
@@ -162,13 +167,13 @@
       </div>
       <div class="stat-sep"></div>
       <div class="stat-col">
-        <div class="title ram-t icon-row"><Icon name="ram" size={11} /> RAM</div>
-        <div class="sub">{ramText}</div>
+        <div class="title ram-t icon-row"><Icon name="ram" size={11} /> RAM {ramPct}</div>
+        <div class="sub">{ramSub}</div>
       </div>
       <div class="stat-sep"></div>
       <div class="stat-col">
-        <div class="title disk-t icon-row"><Icon name="storage" size={11} /> Disk</div>
-        <div class="sub">{diskText}</div>
+        <div class="title disk-t icon-row"><Icon name="storage" size={11} /> Disk {diskPct}</div>
+        <div class="sub">{diskSub}</div>
       </div>
     </button>
 
