@@ -1,0 +1,246 @@
+mod models;
+mod platform;
+
+use models::{AudioBrightnessState, FastOsdState, NotchSnapshot, SystemStats};
+use std::process::{Child, Command};
+use std::sync::Mutex;
+use sysinfo::{Components, Disks, Networks, System};
+use tauri::{Manager, State};
+
+struct AppState {
+    sys: Mutex<System>,
+    networks: Mutex<Networks>,
+    components: Mutex<Components>,
+    caffeine_child: Mutex<Option<Child>>,
+}
+
+fn format_kbps(bytes_per_2s: u64) -> String {
+    let kbps = bytes_per_2s / 2 / 1024;
+    if kbps >= 1024 {
+        format!("{:.1}M", kbps as f64 / 1024.0)
+    } else {
+        format!("{kbps}K")
+    }
+}
+
+fn collect_system_stats(state: &AppState) -> Result<SystemStats, String> {
+    let mut sys = state.sys.lock().map_err(|_| "failed to lock system state".to_string())?;
+    sys.refresh_cpu_usage();
+    sys.refresh_memory();
+
+    let cpu_percent = sys.global_cpu_usage().round() as u32;
+    let cpu_name = sys.cpus().first().map(|c| c.brand().trim().to_string()).unwrap_or_else(|| "CPU".to_string());
+    let total_mem = sys.total_memory() as f64;
+    let used_mem = sys.used_memory() as f64;
+    let ram_total_gb = total_mem / 1_073_741_824.0;
+    let ram_used_gb = used_mem / 1_073_741_824.0;
+    let ram_percent = if total_mem > 0.0 { ((used_mem / total_mem) * 100.0).round() as u32 } else { 0 };
+
+    let mut comps = state.components.lock().map_err(|_| "failed to lock components".to_string())?;
+    comps.refresh(false);
+    let cpu_temp = comps
+        .iter()
+        .find(|c| {
+            let l = c.label().to_lowercase();
+            l.contains("tctl") || l.contains("package") || l.contains("cpu") || l.contains("core")
+        })
+        .or_else(|| comps.first())
+        .and_then(|c| c.temperature())
+        .map(|t| t.round().clamp(0.0, 120.0) as u32)
+        .unwrap_or(0);
+
+    let mut nets = state.networks.lock().map_err(|_| "failed to lock networks".to_string())?;
+    nets.refresh(false);
+    let (rx, tx) = nets.iter().fold((0u64, 0u64), |(r, t), (name, data)| {
+        if name == "lo" { (r, t) } else { (r + data.received(), t + data.transmitted()) }
+    });
+    let net_speed = format!("↓{} ↑{}", format_kbps(rx), format_kbps(tx));
+
+    let disks = Disks::new_with_refreshed_list();
+    let (disk_total_gb, disk_used_gb, disk_percent) = disks
+        .iter()
+        .find(|d| d.mount_point().to_string_lossy() == "/" || d.mount_point().to_string_lossy() == "C:\\")
+        .or_else(|| disks.first())
+        .map(|d| {
+            let total = d.total_space() as f64;
+            let used = (total - d.available_space() as f64).max(0.0);
+            let pct = if total > 0.0 { ((used / total) * 100.0).round() as u32 } else { 0 };
+            (total / 1_073_741_824.0, used / 1_073_741_824.0, pct)
+        })
+        .unwrap_or((0.0, 0.0, 0));
+
+    let (battery_percent, battery_status) = platform::get_battery();
+
+    Ok(SystemStats {
+        cpu_percent,
+        cpu_temp,
+        cpu_name,
+        ram_used_gb,
+        ram_total_gb,
+        ram_percent,
+        disk_used_gb,
+        disk_total_gb,
+        disk_percent,
+        net_speed,
+        battery_percent,
+        battery_status,
+        os_name: std::env::consts::OS.to_string(),
+    })
+}
+
+#[tauri::command]
+fn get_system_stats(state: State<'_, AppState>) -> Result<SystemStats, String> {
+    collect_system_stats(&state)
+}
+
+#[tauri::command]
+fn get_fast_osd_state() -> FastOsdState {
+    let (volume, muted) = platform::get_audio();
+    FastOsdState {
+        volume,
+        muted,
+        brightness: platform::get_brightness(),
+        caps_lock: platform::get_caps_lock(),
+    }
+}
+
+#[tauri::command]
+fn get_notch_snapshot(state: State<'_, AppState>) -> Result<NotchSnapshot, String> {
+    let stats = collect_system_stats(&state)?;
+    let (volume, muted) = platform::get_audio();
+    let brightness = platform::get_brightness();
+    let connectivity = platform::get_connectivity();
+    let media = platform::get_media_state();
+    let privacy = platform::get_privacy_state();
+    let caffeine = state
+        .caffeine_child
+        .lock()
+        .map(|g| g.is_some())
+        .unwrap_or(false);
+
+    Ok(NotchSnapshot {
+        stats,
+        audio: AudioBrightnessState { volume, muted, brightness },
+        connectivity,
+        media,
+        privacy,
+        caffeine,
+    })
+}
+
+#[tauri::command]
+fn set_volume(volume: u32) -> Result<(), String> {
+    platform::set_volume(volume)
+}
+
+#[tauri::command]
+fn toggle_mute() -> Result<(), String> {
+    platform::toggle_mute()
+}
+
+#[tauri::command]
+fn set_brightness(brightness: u32) -> Result<(), String> {
+    platform::set_brightness(brightness)
+}
+
+#[tauri::command]
+fn toggle_bluetooth(enable: bool) -> Result<(), String> {
+    platform::toggle_bluetooth(enable)
+}
+
+#[tauri::command]
+fn cycle_power_profile(current: String) -> Result<String, String> {
+    let next = match current.as_str() {
+        "balanced" => "performance",
+        "performance" => "power-saver",
+        _ => "balanced",
+    };
+    platform::set_power_profile(next)?;
+    Ok(next.to_string())
+}
+
+#[tauri::command]
+fn toggle_caffeine(state: State<'_, AppState>) -> Result<bool, String> {
+    let mut guard = state.caffeine_child.lock().map_err(|_| "lock failed".to_string())?;
+    if let Some(mut child) = guard.take() {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Ok(false);
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let child = Command::new("systemd-inhibit")
+            .args(["--what=idle", "--who=GarudaNotch", "--why=Caffeine mode", "sleep", "infinity"])
+            .spawn()
+            .map_err(|e| format!("failed to start systemd-inhibit: {e}"))?;
+        *guard = Some(child);
+        return Ok(true);
+    }
+    #[cfg(not(target_os = "linux"))]
+    Ok(false)
+}
+
+#[tauri::command]
+fn toggle_dark_mode(dark: bool) -> Result<(), String> {
+    platform::toggle_dark_mode(dark)
+}
+
+#[tauri::command]
+fn media_action(action: String) -> Result<(), String> {
+    platform::media_control(&action)
+}
+
+#[tauri::command]
+fn media_seek(ratio: f64) -> Result<(), String> {
+    platform::media_seek(ratio)
+}
+
+#[tauri::command]
+fn take_screenshot() -> Result<String, String> {
+    platform::take_screenshot()
+}
+
+#[tauri::command]
+fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) {
+    if let Some(window) = app.get_webview_window("notch") {
+        platform::set_expanded(&window, expanded);
+    }
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let mut sys = System::new_all();
+    sys.refresh_all();
+
+    tauri::Builder::default()
+        .manage(AppState {
+            sys: Mutex::new(sys),
+            networks: Mutex::new(Networks::new_with_refreshed_list()),
+            components: Mutex::new(Components::new_with_refreshed_list()),
+            caffeine_child: Mutex::new(None),
+        })
+        .setup(|app| {
+            if let Some(window) = app.get_webview_window("notch") {
+                platform::configure_notch_window(&window);
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_system_stats,
+            get_fast_osd_state,
+            get_notch_snapshot,
+            set_volume,
+            toggle_mute,
+            set_brightness,
+            toggle_bluetooth,
+            cycle_power_profile,
+            toggle_caffeine,
+            toggle_dark_mode,
+            media_action,
+            media_seek,
+            take_screenshot,
+            set_notch_expanded
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running garuda-notch");
+}

@@ -1,0 +1,77 @@
+use crate::platform::{COMPACT_HEIGHT, COMPACT_WIDTH, EXPANDED_HEIGHT, EXPANDED_WIDTH};
+use gtk::cairo::{RectangleInt, Region};
+use gtk::glib::translate::ToGlibPtr;
+use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
+use std::ffi::{c_char, c_int, c_void, CString};
+use tauri::{Emitter, WebviewWindow};
+
+const LAYER_TOP: c_int = 2;
+const EDGE_TOP: c_int = 2;
+
+extern "C" {
+    fn gtk_layer_is_supported() -> c_int;
+    fn gtk_layer_init_for_window(window: *mut c_void);
+    fn gtk_layer_set_layer(window: *mut c_void, layer: c_int);
+    fn gtk_layer_set_anchor(window: *mut c_void, edge: c_int, anchor_to_edge: c_int);
+    fn gtk_layer_set_exclusive_zone(window: *mut c_void, exclusive_zone: c_int);
+    fn gtk_layer_set_namespace(window: *mut c_void, name_space: *const c_char);
+}
+
+fn apply_input_region(win: &gtk::Window, expanded: bool) {
+    let rect = if expanded {
+        RectangleInt::new(0, 0, EXPANDED_WIDTH as i32, EXPANDED_HEIGHT as i32)
+    } else {
+        let x = ((EXPANDED_WIDTH - COMPACT_WIDTH) / 2.0) as i32;
+        RectangleInt::new(x, 0, COMPACT_WIDTH as i32, COMPACT_HEIGHT as i32)
+    };
+    let region = Region::create_rectangle(&rect);
+    win.input_shape_combine_region(Some(&region));
+}
+
+/// Initializes Wayland wlr-layer-shell on Linux at fixed expanded size with dynamic input region.
+pub fn apply_native_hints(window: &WebviewWindow) {
+    let _ = window.set_visible_on_all_workspaces(true);
+
+    if let Ok(gtk_win) = window.gtk_window() {
+        let win: &gtk::Window = gtk_win.upcast_ref();
+        win.set_decorated(false);
+        win.set_resizable(false);
+        win.set_size_request(EXPANDED_WIDTH as i32, EXPANDED_HEIGHT as i32);
+        win.resize(EXPANDED_WIDTH as i32, EXPANDED_HEIGHT as i32);
+        let stash = ToGlibPtr::<*mut gtk::ffi::GtkWindow>::to_glib_none(win);
+        let ptr: *mut c_void = stash.0 as *mut c_void;
+        unsafe {
+            if gtk_layer_is_supported() != 0 {
+                gtk_layer_init_for_window(ptr);
+                gtk_layer_set_layer(ptr, LAYER_TOP);
+                gtk_layer_set_anchor(ptr, EDGE_TOP, 1);
+                gtk_layer_set_exclusive_zone(ptr, 34);
+                if let Ok(ns) = CString::new("garuda-notch") {
+                    gtk_layer_set_namespace(ptr, ns.as_ptr());
+                }
+            }
+        }
+        win.connect_realize(|w| {
+            apply_input_region(w, false);
+            if let Some(gdk_win) = w.window() {
+                let cursor = gtk::gdk::Cursor::from_name(&w.display(), "default");
+                gdk_win.set_cursor(cursor.as_ref());
+            }
+        });
+        let w = window.clone();
+        win.connect_leave_notify_event(move |_, ev| {
+            if ev.detail() != gtk::gdk::NotifyType::Inferior {
+                let _ = w.emit("notch://pointer-left", ());
+            }
+            gtk::glib::Propagation::Proceed
+        });
+    }
+}
+
+/// Updates Wayland input pass-through region without resizing the layer-shell surface.
+pub fn set_input_expanded(window: &WebviewWindow, expanded: bool) {
+    if let Ok(gtk_win) = window.gtk_window() {
+        let win: &gtk::Window = gtk_win.upcast_ref();
+        apply_input_region(win, expanded);
+    }
+}

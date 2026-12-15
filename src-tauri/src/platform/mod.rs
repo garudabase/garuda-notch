@@ -1,0 +1,194 @@
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+mod linux_controls;
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "windows")]
+mod windows;
+
+use crate::models::{ConnectivityState, MediaState, PrivacyState};
+#[cfg(not(target_os = "linux"))]
+use tauri::{LogicalSize, PhysicalPosition, Size};
+use tauri::WebviewWindow;
+
+pub const COMPACT_WIDTH: f64 = 280.0;
+pub const COMPACT_HEIGHT: f64 = 44.0;
+pub const EXPANDED_WIDTH: f64 = 700.0;
+pub const EXPANDED_HEIGHT: f64 = 320.0;
+
+/// Configures initial always-on-top, top-center placement, and OS-specific window flags.
+pub fn configure_notch_window(window: &WebviewWindow) {
+    #[cfg(target_os = "linux")]
+    linux::apply_native_hints(window);
+
+    #[cfg(target_os = "macos")]
+    macos::apply_native_hints(window);
+
+    #[cfg(target_os = "windows")]
+    windows::apply_native_hints(window);
+
+    let _ = window.set_always_on_top(true);
+    let _ = window.set_skip_taskbar(true);
+    #[cfg(target_os = "linux")]
+    linux::set_input_expanded(window, false);
+    #[cfg(not(target_os = "linux"))]
+    resize_and_center(window, COMPACT_WIDTH, COMPACT_HEIGHT);
+    let _ = window.show();
+}
+
+/// Updates expanded/compact window geometry (or input region on Linux layer-shell).
+pub fn set_expanded(window: &WebviewWindow, expanded: bool) {
+    #[cfg(target_os = "linux")]
+    linux::set_input_expanded(window, expanded);
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        let (w, h) = if expanded {
+            (EXPANDED_WIDTH, EXPANDED_HEIGHT)
+        } else {
+            (COMPACT_WIDTH, COMPACT_HEIGHT)
+        };
+        resize_and_center(window, w, h);
+    }
+}
+
+/// Resizes the notch window and keeps it centered at y = 0 on the current monitor.
+#[cfg(not(target_os = "linux"))]
+pub fn resize_and_center(window: &WebviewWindow, width: f64, height: f64) {
+    let _ = window.set_size(Size::Logical(LogicalSize::new(width, height)));
+    if let Ok(Some(monitor)) = window.current_monitor() {
+        let mon_pos = monitor.position();
+        let mon_size = monitor.size();
+        if let Ok(win_size) = window.outer_size() {
+            let x = mon_pos.x + (mon_size.width as i32 - win_size.width as i32) / 2;
+            let _ = window.set_position(PhysicalPosition::new(x, mon_pos.y));
+        }
+    }
+}
+
+pub fn get_battery() -> (u32, String) {
+    #[cfg(target_os = "linux")]
+    return linux_controls::get_battery();
+    #[cfg(not(target_os = "linux"))]
+    (100, "AC".to_string())
+}
+
+pub fn get_brightness() -> u32 {
+    #[cfg(target_os = "linux")]
+    return linux_controls::get_brightness();
+    #[cfg(not(target_os = "linux"))]
+    75
+}
+
+pub fn get_caps_lock() -> bool {
+    #[cfg(target_os = "linux")]
+    return linux_controls::get_caps_lock();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+pub fn set_brightness(pct: u32) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::set_brightness(pct);
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn get_audio() -> (u32, bool) {
+    #[cfg(target_os = "linux")]
+    return linux_controls::get_audio();
+    #[cfg(not(target_os = "linux"))]
+    (50, false)
+}
+
+pub fn set_volume(pct: u32) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::set_volume(pct);
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn toggle_mute() -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::toggle_mute();
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn get_connectivity() -> ConnectivityState {
+    #[cfg(target_os = "linux")]
+    return linux_controls::get_connectivity();
+    #[cfg(not(target_os = "linux"))]
+    ConnectivityState {
+        wifi_ssid: "Connected".to_string(),
+        bt_on: false,
+        bt_device: String::new(),
+        power_profile: "balanced".to_string(),
+    }
+}
+
+pub fn toggle_bluetooth(enable: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::toggle_bluetooth(enable);
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn set_power_profile(profile: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::set_power_profile(profile);
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn get_media_state() -> MediaState {
+    #[cfg(target_os = "linux")]
+    return linux_controls::get_media_state();
+    #[cfg(not(target_os = "linux"))]
+    MediaState {
+        title: "No media playing".to_string(),
+        artist: "Media".to_string(),
+        playing: false,
+        progress: 0.0,
+        has_player: false,
+    }
+}
+
+pub fn media_control(action: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::media_control(action);
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn media_seek(ratio: f64) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::media_seek(ratio);
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}
+
+pub fn get_privacy_state() -> PrivacyState {
+    #[cfg(target_os = "linux")]
+    return linux_controls::get_privacy_state();
+    #[cfg(not(target_os = "linux"))]
+    PrivacyState {
+        mic_apps: Vec::new(),
+        cam_apps: Vec::new(),
+    }
+}
+
+pub fn take_screenshot() -> Result<String, String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::take_screenshot();
+    #[cfg(not(target_os = "linux"))]
+    Err("Screenshot not implemented for this OS".to_string())
+}
+
+pub fn toggle_dark_mode(dark: bool) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_controls::toggle_dark_mode(dark);
+    #[cfg(not(target_os = "linux"))]
+    Ok(())
+}

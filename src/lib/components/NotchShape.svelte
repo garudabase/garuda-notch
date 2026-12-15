@@ -1,0 +1,149 @@
+<script lang="ts">
+  import { onMount } from "svelte";
+
+  interface Props {
+    earRadius?: number;
+    bottomRadius?: number;
+    fill?: string;
+    stroke?: string;
+    children?: import("svelte").Snippet;
+  }
+
+  let {
+    earRadius = 14,
+    bottomRadius = 18,
+    fill = "#000000",
+    stroke = "transparent",
+    children,
+  }: Props = $props();
+
+  let contentEl: HTMLDivElement | undefined = $state();
+  let width = $state(112);
+  let height = $state(34);
+  let radius = $state(14);
+
+  let targetW = 112;
+  let targetH = 34;
+  let initialized = false;
+  let rafId = 0;
+  let lastTime = 0;
+
+  function step(now: number) {
+    const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+    lastTime = now;
+    const factor = 1 - Math.exp(-18 * dt);
+
+    width += (targetW - width) * factor;
+    height += (targetH - height) * factor;
+    radius += (bottomRadius - radius) * factor;
+
+    const done =
+      Math.abs(targetW - width) < 0.4 &&
+      Math.abs(targetH - height) < 0.4 &&
+      Math.abs(bottomRadius - radius) < 0.2;
+
+    if (done) {
+      width = targetW;
+      height = targetH;
+      radius = bottomRadius;
+      rafId = 0;
+      lastTime = 0;
+      return;
+    }
+    rafId = requestAnimationFrame(step);
+  }
+
+  function startAnim() {
+    if (!rafId) {
+      lastTime = 0;
+      rafId = requestAnimationFrame(step);
+    }
+  }
+
+  $effect(() => {
+    void bottomRadius;
+    if (initialized) startAnim();
+  });
+
+  const pathData = $derived.by(() => {
+    const w = Math.max(width, earRadius * 2 + radius * 2 + 4);
+    const h = Math.max(height, earRadius + radius + 2);
+    const e = earRadius;
+    const r = Math.min(radius, (h - e) / 2 + 6);
+    return [
+      `M 0 0`,
+      `Q ${e} 0 ${e} ${e}`,
+      `L ${e} ${h - r}`,
+      `Q ${e} ${h} ${e + r} ${h}`,
+      `L ${w - e - r} ${h}`,
+      `Q ${w - e} ${h} ${w - e} ${h - r}`,
+      `L ${w - e} ${e}`,
+      `Q ${w - e} 0 ${w} 0`,
+      `Z`,
+    ].join(" ");
+  });
+
+  onMount(() => {
+    if (!contentEl) return;
+    const ro = new ResizeObserver((entries) => {
+      for (const entry of entries) {
+        const rect = entry.target.getBoundingClientRect();
+        targetW = Math.max(112, rect.width);
+        targetH = Math.max(32, rect.height);
+        if (!initialized) {
+          width = targetW;
+          height = targetH;
+          radius = bottomRadius;
+          initialized = true;
+        } else {
+          startAnim();
+        }
+      }
+    });
+    ro.observe(contentEl);
+    return () => {
+      ro.disconnect();
+      if (rafId) cancelAnimationFrame(rafId);
+    };
+  });
+</script>
+
+<div
+  class="notch-wrap"
+  style:width={`${width}px`}
+  style:height={`${height}px`}
+  style:--ear={`${earRadius}px`}
+>
+  <svg class="notch-svg" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+    <path d={pathData} {fill} {stroke} stroke-width="1.2" />
+  </svg>
+  <div class="notch-content" bind:this={contentEl}>
+    {@render children?.()}
+  </div>
+</div>
+
+<style>
+  .notch-wrap {
+    position: relative;
+    overflow: hidden;
+    will-change: width, height;
+  }
+
+  .notch-svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .notch-content {
+    position: absolute;
+    top: 0;
+    left: 50%;
+    transform: translateX(-50%);
+    width: max-content;
+    z-index: 1;
+    padding: 6px calc(var(--ear) + 14px) 8px;
+  }
+</style>

@@ -1,0 +1,66 @@
+use serde::Serialize;
+
+#[derive(Serialize, Clone)]
+pub struct SystemStats {
+    pub cpu_percent: u32,
+    pub cpu_temp: u32,
+    pub cpu_name: String,
+    pub ram_used_gb: f64,
+    pub ram_total_gb: f64,
+    pub ram_percent: u32,
+    pub disk_used_gb: f64,
+    pub disk_total_gb: f64,
+    pub disk_percent: u32,
+    pub net_speed: String,
+    pub battery_percent: u32,
+    pub battery_status: String,
+    pub os_name: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct AudioBrightnessState {
+    pub volume: u32,
+    pub muted: bool,
+    pub brightness: u32,
+}
+
+#[derive(Serialize, Clone)]
+pub struct FastOsdState {
+    pub volume: u32,
+    pub muted: bool,
+    pub brightness: u32,
+    pub caps_lock: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct ConnectivityState {
+    pub wifi_ssid: String,
+    pub bt_on: bool,
+    pub bt_device: String,
+    pub power_profile: String,
+}
+
+#[derive(Serialize, Clone)]
+pub struct MediaState {
+    pub title: String,
+    pub artist: String,
+    pub playing: bool,
+    pub progress: f64,
+    pub has_player: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PrivacyState {
+    pub mic_apps: Vec<String>,
+    pub cam_apps: Vec<String>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct NotchSnapshot {
+    pub stats: SystemStats,
+    pub audio: AudioBrightnessState,
+    pub connectivity: ConnectivityState,
+    pub media: MediaState,
+    pub privacy: PrivacyState,
+    pub caffeine: bool,
+}
