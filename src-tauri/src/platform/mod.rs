@@ -5,6 +5,8 @@ mod linux_clipboard_power;
 #[cfg(target_os = "linux")]
 mod linux_controls;
 #[cfg(target_os = "linux")]
+mod linux_events;
+#[cfg(target_os = "linux")]
 mod linux_icons;
 #[cfg(target_os = "linux")]
 mod linux_network;
@@ -15,7 +17,7 @@ mod macos;
 #[cfg(target_os = "windows")]
 mod windows;
 
-use crate::models::{BtDevice, ClipItem, ConnectivityState, MediaState, PrivacyState, WifiNetwork};
+use crate::models::{BtDevice, ClipItem, ConnectivityState, MediaState, PrivacyState, WatchEvent, WifiNetwork, WorkspaceInfo};
 #[cfg(not(target_os = "linux"))]
 use tauri::{LogicalSize, PhysicalPosition, Size};
 use tauri::{AppHandle, WebviewWindow};
@@ -352,5 +354,46 @@ pub fn toggle_bt_device(mac: &str, connect: bool) -> Result<String, String> {
     {
         let _ = (mac, connect);
         Ok("Bluetooth Updated".to_string())
+    }
+}
+
+pub fn get_niri_workspaces() -> (u32, Vec<WorkspaceInfo>) {
+    #[cfg(target_os = "linux")]
+    return linux_events::get_niri_workspaces();
+    #[cfg(not(target_os = "linux"))]
+    (0, Vec::new())
+}
+
+pub fn focus_niri_workspace(idx: u32) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_events::focus_niri_workspace(idx);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = idx;
+        Ok(())
+    }
+}
+
+pub fn get_keyboard_layout() -> String {
+    #[cfg(target_os = "linux")]
+    return linux_events::get_keyboard_layout();
+    #[cfg(not(target_os = "linux"))]
+    String::new()
+}
+
+pub fn poll_watch_events() -> Vec<WatchEvent> {
+    #[cfg(target_os = "linux")]
+    return linux_events::poll_watch_events();
+    #[cfg(not(target_os = "linux"))]
+    Vec::new()
+}
+
+pub fn open_local_path(path: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_events::open_local_path(path);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = path;
+        Ok(())
     }
 }

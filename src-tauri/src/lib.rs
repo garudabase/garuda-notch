@@ -101,12 +101,31 @@ fn get_system_stats(state: State<'_, AppState>) -> Result<SystemStats, String> {
 #[tauri::command]
 fn get_fast_osd_state() -> FastOsdState {
     let (volume, muted) = platform::get_audio();
+    let (active_workspace, workspaces) = platform::get_niri_workspaces();
     FastOsdState {
         volume,
         muted,
         brightness: platform::get_brightness(),
         caps_lock: platform::get_caps_lock(),
+        keyboard_layout: platform::get_keyboard_layout(),
+        active_workspace,
+        workspaces,
     }
+}
+
+#[tauri::command]
+fn focus_niri_workspace(idx: u32) -> Result<(), String> {
+    platform::focus_niri_workspace(idx)
+}
+
+#[tauri::command]
+fn poll_watch_events() -> Vec<models::WatchEvent> {
+    platform::poll_watch_events()
+}
+
+#[tauri::command]
+fn open_local_path(path: String) -> Result<(), String> {
+    platform::open_local_path(&path)
 }
 
 #[tauri::command]
@@ -436,7 +455,10 @@ pub fn run() {
             toggle_wifi_radio,
             list_bt_devices,
             toggle_bt_device,
-            set_notch_expanded
+            set_notch_expanded,
+            focus_niri_workspace,
+            poll_watch_events,
+            open_local_path
         ])
         .run(tauri::generate_context!())
         .expect("error while running garuda-notch");

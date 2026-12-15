@@ -13,7 +13,10 @@
     type NotifPayload,
     type SystemStats,
     type UserSettings,
+    type WatchEvent,
+    type WorkspaceInfo,
   } from "./lib/ipc";
+  import type { IconName } from "./lib/icons/paths";
   import Icon from "./lib/components/Icon.svelte";
   import NotchShape from "./lib/components/NotchShape.svelte";
   import CalendarCard from "./lib/components/CalendarCard.svelte";
@@ -39,14 +42,19 @@
   );
   let dropActive = $state(false);
   let bannerText = $state("");
-  let bannerIcon = $state<"clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media" | "cam" | "mic">("clip");
+  let bannerIcon = $state<IconName>("clip");
   let bannerColor = $state("#a6e3a1");
   let bannerValue = $state<number | null>(null);
   let bannerGradient = $state("");
   let bannerImage = $state("");
+  let bannerWorkspaces = $state<WorkspaceInfo[] | null>(null);
+  let bannerActionPath = $state("");
   let powerOpen = $state(false);
   let timerOpen = $state(false);
   let timerRunning = $state(false);
+  let pomoPhase = $state<"focus" | "break" | null>(null);
+  let pomoAutoDnd = $state(true);
+  let dndBeforePomo = false;
   let confirmPower = $state<"reboot" | "poweroff" | null>(null);
   let ctxMenu = $state<{ x: number; y: number } | null>(null);
   let settingsOpen = $state(false);
@@ -110,24 +118,52 @@
   let osdInit = false;
   let osdBusy = false;
   let prevCaps = false;
+  let prevLayout = "";
+  let activeWorkspace = $state(0);
+  let statsInit = false;
+  let prevBatStatus = "";
+  let prevBatPercent = 100;
+  let prevBtDevice = "";
 
   function showBanner(
     msg: string,
     ms = 2200,
-    icon: "clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media" | "cam" | "mic" = "clip",
+    icon: IconName = "clip",
     color = "#a6e3a1",
     value: number | null = null,
     gradient = "",
     image = "",
+    actionPath = "",
   ) {
+    bannerWorkspaces = null;
     bannerText = msg;
     bannerIcon = icon;
     bannerColor = color;
     bannerValue = value;
     bannerGradient = gradient;
     bannerImage = image;
+    bannerActionPath = actionPath;
     if (bannerTimer) clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => { bannerText = ""; bannerValue = null; bannerImage = ""; }, ms);
+    bannerTimer = setTimeout(() => {
+      bannerText = "";
+      bannerValue = null;
+      bannerImage = "";
+      bannerWorkspaces = null;
+      bannerActionPath = "";
+    }, ms);
+  }
+
+  function showWorkspaceBanner(list: WorkspaceInfo[], activeIdx: number) {
+    bannerWorkspaces = list.length > 0 ? list : [{ idx: activeIdx, name: "", is_focused: true }];
+    bannerText = `WS ${activeIdx}`;
+    bannerValue = null;
+    bannerImage = "";
+    bannerActionPath = "";
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => {
+      bannerWorkspaces = null;
+      bannerText = "";
+    }, 1500);
   }
 
   async function pollFastOsd() {
@@ -141,6 +177,8 @@
         muted = osd.muted;
         brightness = osd.brightness;
         prevCaps = osd.caps_lock;
+        prevLayout = osd.keyboard_layout;
+        activeWorkspace = osd.active_workspace;
         osdInit = true;
         return;
       }
@@ -169,9 +207,15 @@
             "linear-gradient(90deg, #f9e2af, #fab387)",
           );
         }
+      } else if (osd.active_workspace !== 0 && osd.active_workspace !== activeWorkspace) {
+        activeWorkspace = osd.active_workspace;
+        if (!hovered) showWorkspaceBanner(osd.workspaces, osd.active_workspace);
       } else if (osd.caps_lock !== prevCaps) {
         prevCaps = osd.caps_lock;
         if (!hovered) showBanner(osd.caps_lock ? "CAPS ON" : "CAPS OFF", 1400, "privacy", osd.caps_lock ? "#f38ba8" : "#a6e3a1");
+      } else if (osd.keyboard_layout && osd.keyboard_layout !== prevLayout) {
+        prevLayout = osd.keyboard_layout;
+        if (!hovered) showBanner(osd.keyboard_layout, 1400, "actions", "#89b4fa");
       }
     } finally {
       osdBusy = false;
@@ -253,6 +297,58 @@
     const trackChanged = snap.media.has_player && snap.media.playing && (trackKey !== prevTrackKey || !prevMediaPlaying);
     prevTrackKey = trackKey;
     prevMediaPlaying = snap.media.playing;
+
+    if (!statsInit) {
+      prevBatStatus = snap.stats.battery_status;
+      prevBatPercent = snap.stats.battery_percent;
+      prevBtDevice = snap.connectivity.bt_device;
+      statsInit = true;
+    } else if (!hovered) {
+      if (snap.stats.battery_status !== prevBatStatus) {
+        if (snap.stats.battery_status === "Charging") {
+          showBanner(`Charging ${snap.stats.battery_percent}%`, 2200, "battery", "#a6e3a1");
+        } else if (snap.stats.battery_status === "Discharging") {
+          showBanner(`Unplugged (${snap.stats.battery_percent}%)`, 2000, "battery", "#fab387");
+        }
+      } else if (
+        snap.stats.battery_status !== "Charging" &&
+        ((prevBatPercent > 20 && snap.stats.battery_percent <= 20) ||
+          (prevBatPercent > 10 && snap.stats.battery_percent <= 10))
+      ) {
+        showBanner(`Low Battery ${snap.stats.battery_percent}%`, 3000, "battery", "#f38ba8");
+      } else if (snap.connectivity.bt_device !== prevBtDevice) {
+        if (snap.connectivity.bt_device) {
+          showBanner(`${snap.connectivity.bt_device} Connected`, 2200, "bluetooth", "#74c7ec");
+        } else if (prevBtDevice) {
+          showBanner(`${prevBtDevice} Disconnected`, 2000, "bluetooth", "#9e9689");
+        }
+      }
+      prevBatStatus = snap.stats.battery_status;
+      prevBatPercent = snap.stats.battery_percent;
+      prevBtDevice = snap.connectivity.bt_device;
+    } else {
+      prevBatStatus = snap.stats.battery_status;
+      prevBatPercent = snap.stats.battery_percent;
+      prevBtDevice = snap.connectivity.bt_device;
+    }
+
+    if (inTauri) {
+      const watchEvents = await safeInvoke<WatchEvent[]>("poll_watch_events");
+      if (watchEvents && watchEvents.length > 0) {
+        for (const ev of watchEvents) {
+          if (ev.kind === "download") stashShelf("file", ev.title, ev.path);
+        }
+        if (!hovered) {
+          const first = watchEvents[0];
+          if (first.kind === "download") {
+            showBanner(`Saved: ${first.title}`, 2800, "download", "#94e2d5", null, "", "", first.path);
+          } else {
+            showBanner(`Drive: ${first.title}`, 2800, "usb", "#fab387", null, "", "", first.path);
+          }
+        }
+      }
+    }
+
     if (trackChanged && !hovered && !dnd && userSettings.media_osd) {
       const label = snap.media.artist && snap.media.artist !== "Unknown Artist"
         ? `${snap.media.title} — ${snap.media.artist}`
@@ -409,13 +505,24 @@
     sysTab = ((sysTab + (d > 0 ? 1 : -1) + 5) % 5) as 0 | 1 | 2 | 3 | 4;
   }
 
-  function startTimer(mins: number) {
+  function startTimer(mins: number, phase: "focus" | "break" | null = null) {
+    if (phase === "focus" && pomoAutoDnd && !dnd) {
+      dndBeforePomo = dnd;
+      patchSettings({ dnd: true });
+    } else if (phase !== "focus" && pomoPhase === "focus" && pomoAutoDnd && dnd !== dndBeforePomo) {
+      patchSettings({ dnd: dndBeforePomo });
+    }
+    pomoPhase = phase;
     timerSeconds = mins * 60;
     timerRunning = true;
     timerOpen = false;
   }
 
   function resetTimer() {
+    if (pomoPhase === "focus" && pomoAutoDnd && dnd !== dndBeforePomo) {
+      patchSettings({ dnd: dndBeforePomo });
+    }
+    pomoPhase = null;
     timerSeconds = 0;
     timerRunning = false;
   }
@@ -589,12 +696,21 @@
         timerSeconds--;
         if (timerSeconds === 0) {
           timerRunning = false;
+          const finishedPhase = pomoPhase;
+          if (finishedPhase === "focus" && pomoAutoDnd && dnd !== dndBeforePomo) {
+            patchSettings({ dnd: dndBeforePomo });
+          }
+          pomoPhase = null;
           handleIncomingNotif({
             id: Date.now(),
-            app: "Timer",
+            app: finishedPhase ? "Pomodoro" : "Timer",
             icon: "",
-            summary: "Timer Finished!",
-            body: "Countdown completed",
+            summary: finishedPhase === "focus"
+              ? "Focus Complete!"
+              : finishedPhase === "break"
+                ? "Break Finished!"
+                : "Timer Finished!",
+            body: finishedPhase === "focus" ? "Time for a 5m break" : "Countdown completed",
           });
         }
       }
@@ -650,8 +766,30 @@
     >
       {#if dropActive}
         <div class="compact-row"><Icon name="clip" size={12} color="#89b4fa" /> Drop to Copy</div>
+      {:else if bannerWorkspaces}
+        <div class="compact-row ws-row">
+          {#each bannerWorkspaces as ws (ws.idx)}
+            <button
+              type="button"
+              class="ws-dot"
+              class:active={ws.idx === activeWorkspace}
+              title={ws.name ? `Workspace ${ws.idx}: ${ws.name}` : `Workspace ${ws.idx}`}
+              onclick={(e) => {
+                e.stopPropagation();
+                void safeInvoke("focus_niri_workspace", { idx: ws.idx });
+              }}
+            >
+              {ws.idx}
+            </button>
+          {/each}
+        </div>
       {:else if bannerText}
-        <div class="compact-row">
+        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <div
+          class="compact-row"
+          class:clickable-osd={!!bannerActionPath}
+          onclick={() => { if (bannerActionPath) void safeInvoke("open_local_path", { path: bannerActionPath }); }}
+        >
           {#if bannerImage}
             <img class="osd-img" src={bannerImage} alt="" />
           {:else}
@@ -687,7 +825,11 @@
               <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
             </button>
           {/if}
-          {#if timerSeconds > 0}<span class="pill-badge timer-badge"><Icon name="timer" size={10} /> {timerText}</span>{/if}
+          {#if timerSeconds > 0}
+            <span class="pill-badge timer-badge" class:pomo-focus={pomoPhase === "focus"} class:pomo-break={pomoPhase === "break"}>
+              <Icon name="timer" size={10} /> {pomoPhase === "focus" ? "Focus " : pomoPhase === "break" ? "Break " : ""}{timerText}
+            </span>
+          {/if}
           {#if dnd}
             <button type="button" class="pill-badge dnd-badge" title="Do Not Disturb" onclick={() => openJump(3)}>
               <Icon name="moon" size={10} />
@@ -763,6 +905,9 @@
               <TimerPopover
                 seconds={timerSeconds}
                 running={timerRunning}
+                {pomoPhase}
+                autoDnd={pomoAutoDnd}
+                onToggleAutoDnd={() => (pomoAutoDnd = !pomoAutoDnd)}
                 onStart={startTimer}
                 onTogglePause={() => (timerRunning = !timerRunning)}
                 onReset={resetTimer}
@@ -981,6 +1126,17 @@
     to { transform: scaleY(1); }
   }
   .timer-badge { background: rgba(137, 180, 250, 0.16); border: 1px solid rgba(137, 180, 250, 0.28); color: #89b4fa; }
+  .timer-badge.pomo-focus { background: rgba(203, 166, 247, 0.2); border-color: rgba(203, 166, 247, 0.4); color: #cba6f7; }
+  .timer-badge.pomo-break { background: rgba(166, 227, 161, 0.18); border-color: rgba(166, 227, 161, 0.35); color: #a6e3a1; }
+  .clickable-osd { cursor: pointer; }
+  .ws-row { gap: 4px; }
+  .ws-dot {
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.08);
+    color: #9e9689; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; transition: all 140ms;
+  }
+  .ws-dot.active { background: #89b4fa; border-color: #89b4fa; color: #11111b; }
   .dnd-badge { background: rgba(243, 139, 168, 0.18); border: 1px solid rgba(243, 139, 168, 0.35); color: #f38ba8; padding: 1px 5px; }
   .caf-badge { background: rgba(203, 166, 247, 0.18); border: 1px solid rgba(203, 166, 247, 0.35); color: #cba6f7; padding: 1px 5px; }
   .notif-badge { background: rgba(249, 226, 175, 0.16); border: 1px solid rgba(249, 226, 175, 0.28); color: #f9e2af; }

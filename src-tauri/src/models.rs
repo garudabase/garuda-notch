@@ -25,11 +25,28 @@ pub struct AudioBrightnessState {
 }
 
 #[derive(Serialize, Clone)]
+pub struct WorkspaceInfo {
+    pub idx: u32,
+    pub name: String,
+    pub is_focused: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct WatchEvent {
+    pub kind: String,
+    pub title: String,
+    pub path: String,
+}
+
+#[derive(Serialize, Clone)]
 pub struct FastOsdState {
     pub volume: u32,
     pub muted: bool,
     pub brightness: u32,
     pub caps_lock: bool,
+    pub keyboard_layout: String,
+    pub active_workspace: u32,
+    pub workspaces: Vec<WorkspaceInfo>,
 }
 
 #[derive(Serialize, Clone)]

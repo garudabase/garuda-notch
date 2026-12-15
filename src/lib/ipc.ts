@@ -38,11 +38,26 @@ export interface NotchSnapshot {
   caffeine: boolean;
 }
 
+export interface WorkspaceInfo {
+  idx: number;
+  name: string;
+  is_focused: boolean;
+}
+
+export interface WatchEvent {
+  kind: "download" | "usb";
+  title: string;
+  path: string;
+}
+
 export interface FastOsdState {
   volume: number;
   muted: boolean;
   brightness: number;
   caps_lock: boolean;
+  keyboard_layout: string;
+  active_workspace: number;
+  workspaces: WorkspaceInfo[];
 }
 
 export interface UserSettings {
