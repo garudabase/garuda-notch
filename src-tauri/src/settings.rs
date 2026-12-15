@@ -22,6 +22,21 @@ fn settings_path() -> Option<PathBuf> {
     None
 }
 
+fn sanitize(mut s: UserSettings) -> UserSettings {
+    if !matches!(s.notch_style.as_str(), "black" | "theme") {
+        s.notch_style = "black".to_string();
+    }
+    if !matches!(s.anim_speed.as_str(), "snappy" | "balanced" | "smooth") {
+        s.anim_speed = "balanced".to_string();
+    }
+    if !matches!(s.notch_scale.as_str(), "compact" | "standard" | "wide") {
+        s.notch_scale = "standard".to_string();
+    }
+    s.hover_delay_ms = s.hover_delay_ms.min(300);
+    s.osd_duration_ms = s.osd_duration_ms.clamp(800, 4000);
+    s
+}
+
 pub fn load_settings() -> UserSettings {
     let Some(path) = settings_path() else {
         return UserSettings::default();
@@ -29,23 +44,17 @@ pub fn load_settings() -> UserSettings {
     let Ok(raw) = fs::read_to_string(path) else {
         return UserSettings::default();
     };
-    let mut parsed: UserSettings = serde_json::from_str(&raw).unwrap_or_default();
-    if !matches!(parsed.notch_style.as_str(), "black" | "theme") {
-        parsed.notch_style = "black".to_string();
-    }
-    parsed
+    let parsed: UserSettings = serde_json::from_str(&raw).unwrap_or_default();
+    sanitize(parsed)
 }
 
-pub fn save_settings(settings: &UserSettings) -> Result<(), String> {
+pub fn save_settings(settings: &UserSettings) -> Result<UserSettings, String> {
     let path = settings_path().ok_or_else(|| "cannot resolve config directory".to_string())?;
     if let Some(parent) = path.parent() {
         fs::create_dir_all(parent).map_err(|e| format!("failed to create config dir: {e}"))?;
     }
-    let style = if settings.notch_style == "theme" { "theme" } else { "black" };
-    let clean = UserSettings {
-        notch_style: style.to_string(),
-        dnd: settings.dnd,
-    };
+    let clean = sanitize(settings.clone());
     let json = serde_json::to_string_pretty(&clean).map_err(|e| format!("serialize error: {e}"))?;
-    fs::write(path, json).map_err(|e| format!("write settings failed: {e}"))
+    fs::write(path, json).map_err(|e| format!("write settings failed: {e}"))?;
+    Ok(clean)
 }

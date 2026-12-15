@@ -10,7 +10,7 @@ use models::{
 use std::process::{Child, Command};
 use std::sync::Mutex;
 use sysinfo::{Components, Disks, Networks, System};
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder};
 
 struct AppState {
     sys: Mutex<System>,
@@ -211,8 +211,41 @@ fn get_settings() -> UserSettings {
 }
 
 #[tauri::command]
-fn save_settings(settings: UserSettings) -> Result<(), String> {
-    settings::save_settings(&settings)
+fn save_settings(app: tauri::AppHandle, settings: UserSettings) -> Result<(), String> {
+    let clean = settings::save_settings(&settings)?;
+    let _ = app.emit("notch://settings-updated", clean);
+    Ok(())
+}
+
+#[tauri::command]
+fn open_settings_window(app: tauri::AppHandle) -> Result<(), String> {
+    if let Some(win) = app.get_webview_window("settings") {
+        let _ = win.show();
+        let _ = win.center();
+        let _ = win.set_focus();
+        return Ok(());
+    }
+    let win = WebviewWindowBuilder::new(&app, "settings", WebviewUrl::App("index.html?window=settings".into()))
+        .title("GarudaNotch Settings")
+        .inner_size(580.0, 390.0)
+        .resizable(false)
+        .decorations(false)
+        .transparent(true)
+        .center()
+        .build()
+        .map_err(|e| format!("failed to open settings window: {e}"))?;
+    let _ = win.set_focus();
+    Ok(())
+}
+
+#[tauri::command]
+fn quit_app(app: tauri::AppHandle) {
+    app.exit(0);
+}
+
+#[tauri::command]
+fn focus_app_window(app: String) -> Result<(), String> {
+    platform::focus_app_window(&app)
 }
 
 #[tauri::command]
@@ -342,6 +375,9 @@ pub fn run() {
             take_screenshot,
             get_settings,
             save_settings,
+            open_settings_window,
+            quit_app,
+            focus_app_window,
             copy_clipboard_text,
             copy_clipboard_data,
             copy_clipboard_path,

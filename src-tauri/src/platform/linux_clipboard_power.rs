@@ -342,3 +342,29 @@ pub fn power_action(action: &str) -> Result<(), String> {
         _ => Err("invalid power action".to_string()),
     }
 }
+
+pub fn focus_app_window(app_name: &str) -> Result<(), String> {
+    let target = app_name.trim().to_ascii_lowercase();
+    if target.is_empty() {
+        return Ok(());
+    }
+    let out = Command::new("niri")
+        .args(["msg", "-j", "windows"])
+        .output()
+        .map_err(|e| format!("niri msg failed: {e}"))?;
+    if !out.status.success() {
+        return Ok(());
+    }
+    let windows: Vec<serde_json::Value> = serde_json::from_slice(&out.stdout).unwrap_or_default();
+    let matched = windows.iter().find(|w| {
+        let app_id = w.get("app_id").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
+        let title = w.get("title").and_then(|v| v.as_str()).unwrap_or("").to_ascii_lowercase();
+        app_id == target || app_id.contains(&target) || target.contains(&app_id) && !app_id.is_empty() || title.contains(&target)
+    });
+    if let Some(id) = matched.and_then(|w| w.get("id")).and_then(|v| v.as_u64()) {
+        let _ = Command::new("niri")
+            .args(["msg", "action", "focus-window", "--id", &id.to_string()])
+            .status();
+    }
+    Ok(())
+}

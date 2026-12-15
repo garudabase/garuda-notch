@@ -48,7 +48,30 @@ export interface FastOsdState {
 export interface UserSettings {
   notch_style: "black" | "theme";
   dnd: boolean;
+  anim_speed: "snappy" | "balanced" | "smooth";
+  notch_scale: "compact" | "standard" | "wide";
+  hover_delay_ms: number;
+  osd_duration_ms: number;
+  gesture_middle: boolean;
+  gesture_wheel: boolean;
+  media_osd: boolean;
+  privacy_osd: boolean;
+  muted_apps: string[];
 }
+
+export const DEFAULT_SETTINGS: UserSettings = {
+  notch_style: "black",
+  dnd: false,
+  anim_speed: "balanced",
+  notch_scale: "standard",
+  hover_delay_ms: 130,
+  osd_duration_ms: 1800,
+  gesture_middle: true,
+  gesture_wheel: true,
+  media_osd: true,
+  privacy_osd: true,
+  muted_apps: [],
+};
 
 export interface NotifPayload {
   id: number;

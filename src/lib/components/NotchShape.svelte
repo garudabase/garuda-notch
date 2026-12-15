@@ -4,6 +4,8 @@
   interface Props {
     earRadius?: number;
     bottomRadius?: number;
+    minWidth?: number;
+    animSpeed?: "snappy" | "balanced" | "smooth";
     fill?: string;
     stroke?: string;
     children?: import("svelte").Snippet;
@@ -12,6 +14,8 @@
   let {
     earRadius = 14,
     bottomRadius = 18,
+    minWidth = 112,
+    animSpeed = "balanced",
     fill = "#000000",
     stroke = "transparent",
     children,
@@ -31,7 +35,8 @@
   function step(now: number) {
     const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
     lastTime = now;
-    const factor = 1 - Math.exp(-18 * dt);
+    const speedVal = animSpeed === "snappy" ? 26 : animSpeed === "smooth" ? 11 : 18;
+    const factor = 1 - Math.exp(-speedVal * dt);
 
     width += (targetW - width) * factor;
     height += (targetH - height) * factor;
@@ -88,7 +93,7 @@
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const rect = entry.target.getBoundingClientRect();
-        targetW = Math.max(112, rect.width);
+        targetW = Math.max(minWidth, rect.width);
         targetH = Math.max(32, rect.height);
         if (!initialized) {
           width = targetW;

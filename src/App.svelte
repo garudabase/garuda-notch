@@ -5,6 +5,7 @@
   import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
   import {
     copyDroppedData,
+    DEFAULT_SETTINGS,
     safeInvoke,
     type AgendaItem,
     type FastOsdState,
@@ -20,11 +21,21 @@
   import ActionsTab from "./lib/components/ActionsTab.svelte";
   import PrivacyTab from "./lib/components/PrivacyTab.svelte";
   import NotificationsPage, { type NotifItem } from "./lib/components/NotificationsPage.svelte";
+  import ContextMenu from "./lib/components/ContextMenu.svelte";
+  import SettingsModal from "./lib/components/SettingsModal.svelte";
+
+  const isSettingsWin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "settings";
+  const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
   let hovered = $state(false);
   let rightPage = $state<0 | 1>(0);
   let sysTab = $state<0 | 1 | 2>(0);
-  let notchStyle = $state<"black" | "theme">("black");
+  let userSettings = $state<UserSettings>({ ...DEFAULT_SETTINGS });
+  const notchStyle = $derived(userSettings.notch_style);
+  const dnd = $derived(userSettings.dnd);
+  const compactMinWidth = $derived(
+    userSettings.notch_scale === "compact" ? 96 : userSettings.notch_scale === "wide" ? 142 : 112,
+  );
   let dropActive = $state(false);
   let bannerText = $state("");
   let bannerIcon = $state<"clip" | "volume" | "muted" | "brightness" | "privacy" | "bell" | "media" | "cam" | "mic">("clip");
@@ -34,6 +45,8 @@
   let bannerImage = $state("");
   let powerOpen = $state(false);
   let confirmPower = $state<"reboot" | "poweroff" | null>(null);
+  let ctxMenu = $state<{ x: number; y: number } | null>(null);
+  let settingsOpen = $state(false);
   let timeStr = $state("");
   let dateStr = $state("");
   let leaveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -67,7 +80,6 @@
   let micApps = $state<string[]>([]);
   let camApps = $state<string[]>([]);
   let timerSeconds = $state(0);
-  let dnd = $state(false);
   let notifications = $state<NotifItem[]>([]);
   let agendaItems = $state<AgendaItem[]>([]);
   const firedReminders = new Set<string>();
@@ -168,10 +180,23 @@
     dateStr = now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
   }
 
-  function persistSettings() {
-    void safeInvoke("save_settings", {
-      settings: { notch_style: notchStyle, dnd } satisfies UserSettings,
-    });
+  function updateSettings(next: UserSettings) {
+    userSettings = next;
+    void safeInvoke("save_settings", { settings: next });
+  }
+
+  function patchSettings(partial: Partial<UserSettings>) {
+    updateSettings({ ...userSettings, ...partial });
+  }
+
+  function openSettings() {
+    if (inTauri) {
+      void setExpanded(false);
+      void safeInvoke("open_settings_window");
+    } else {
+      settingsOpen = true;
+      void setExpanded(false);
+    }
   }
 
   async function refreshStats() {
@@ -193,11 +218,11 @@
     mediaProgress = snap.media.progress;
     const nextMic = snap.privacy.mic_apps;
     const nextCam = snap.privacy.cam_apps;
-    if (privacyInit && !hovered) {
+    if (privacyInit && !hovered && userSettings.privacy_osd) {
       if (nextCam.length > prevCamCount && nextCam[0]) {
-        showBanner(`Camera: ${nextCam[0]}`, 2200, "cam", "#a6e3a1");
+        showBanner(`Camera: ${nextCam[0]}`, userSettings.osd_duration_ms, "cam", "#a6e3a1");
       } else if (nextMic.length > prevMicCount && nextMic[0]) {
-        showBanner(`Mic: ${nextMic[0]}`, 2200, "mic", "#fab387");
+        showBanner(`Mic: ${nextMic[0]}`, userSettings.osd_duration_ms, "mic", "#fab387");
       }
     }
     prevCamCount = nextCam.length;
@@ -217,11 +242,11 @@
     const trackChanged = snap.media.has_player && snap.media.playing && (trackKey !== prevTrackKey || !prevMediaPlaying);
     prevTrackKey = trackKey;
     prevMediaPlaying = snap.media.playing;
-    if (trackChanged && !hovered && !dnd) {
+    if (trackChanged && !hovered && !dnd && userSettings.media_osd) {
       const label = snap.media.artist && snap.media.artist !== "Unknown Artist"
         ? `${snap.media.title} — ${snap.media.artist}`
         : snap.media.title;
-      showBanner(label, 2600, "media", "#fab387", null, "", snap.media.art_url);
+      showBanner(label, userSettings.osd_duration_ms, "media", "#fab387", null, "", snap.media.art_url);
     }
   }
 
@@ -256,7 +281,7 @@
         if (!dropActive && !bannerText && Date.now() > dropCooldownUntil) {
           void setExpanded(true);
         }
-      }, 130);
+      }, userSettings.hover_delay_ms);
     }
   }
 
@@ -273,7 +298,7 @@
   }
 
   function handleCompactAuxClick(e: MouseEvent) {
-    if (e.button !== 1 || hovered) return;
+    if (e.button !== 1 || hovered || !userSettings.gesture_middle) return;
     e.preventDefault();
     if (enterTimer) clearTimeout(enterTimer);
     dropCooldownUntil = Date.now() + 1200;
@@ -283,7 +308,7 @@
   }
 
   function handleCompactWheel(e: WheelEvent) {
-    if (hovered) return;
+    if (hovered || !userSettings.gesture_wheel) return;
     e.preventDefault();
     if (enterTimer) clearTimeout(enterTimer);
     dropCooldownUntil = Date.now() + 950;
@@ -378,21 +403,32 @@
       { id: payload.id, app: payload.app, icon: payload.icon, summary: payload.summary, body: payload.body, time: nowTime },
       ...notifications,
     ].slice(0, 30);
-    if (!dnd && !hovered) {
+    const appMuted = userSettings.muted_apps.some((a) => payload.app.toLowerCase().includes(a.toLowerCase()));
+    if (!dnd && !appMuted && !hovered) {
       const preview = payload.summary
         ? payload.body ? `${payload.summary} · ${payload.body}` : payload.summary
         : payload.body;
-      showBanner(preview || payload.app, 2800, "bell", "#f9e2af", null, "", payload.icon);
+      showBanner(preview || payload.app, userSettings.osd_duration_ms, "bell", "#f9e2af", null, "", payload.icon);
     }
   }
 
   onMount(() => {
-    updateClock();
     void safeInvoke<UserSettings>("get_settings").then((saved) => {
-      if (!saved) return;
-      notchStyle = saved.notch_style === "theme" ? "theme" : "black";
-      dnd = saved.dnd;
+      if (saved) userSettings = { ...DEFAULT_SETTINGS, ...saved };
     });
+    const unlistenSettings = inTauri
+      ? listen<UserSettings>("notch://settings-updated", (ev) => {
+          userSettings = { ...DEFAULT_SETTINGS, ...ev.payload };
+        })
+      : null;
+
+    if (isSettingsWin) {
+      return () => {
+        if (unlistenSettings) void unlistenSettings.then((fn) => fn());
+      };
+    }
+
+    updateClock();
     void safeInvoke<AgendaItem[]>("get_agenda").then((saved) => {
       if (saved) agendaItems = saved;
     });
@@ -405,30 +441,32 @@
     document.addEventListener("contextmenu", onContextMenu);
     window.addEventListener("blur", forceCollapse);
     window.addEventListener("keydown", onKeyDown);
-    const unlistenLeave = listen("notch://pointer-left", () => handleMouseLeave());
-    const unlistenNotif = listen<NotifPayload>("notch://notification", (ev) => handleIncomingNotif(ev.payload));
+    const unlistenLeave = inTauri ? listen("notch://pointer-left", () => handleMouseLeave()) : null;
+    const unlistenNotif = inTauri ? listen<NotifPayload>("notch://notification", (ev) => handleIncomingNotif(ev.payload)) : null;
     let unlistenDrag: Promise<() => void> | null = null;
-    try {
-      unlistenDrag = getCurrentWebviewWindow().onDragDropEvent(async (ev) => {
-        if (ev.payload.type === "enter" || ev.payload.type === "over") {
-          dropActive = true;
-          void setExpanded(false);
-        } else if (ev.payload.type === "leave") {
-          dropActive = false;
-        } else if (ev.payload.type === "drop") {
-          dropActive = false;
-          dropCooldownUntil = Date.now() + 2000;
-          void setExpanded(false);
-          const firstPath = ev.payload.paths[0];
-          if (firstPath) {
-            showBanner("Copying...", 4000, "clip", "#89b4fa");
-            const label = await safeInvoke<string>("copy_clipboard_path", { path: firstPath });
-            dropCooldownUntil = Date.now() + 900;
-            showBanner(label ?? "File Copied!", 2400, "clip", "#a6e3a1");
+    if (inTauri) {
+      try {
+        unlistenDrag = getCurrentWebviewWindow().onDragDropEvent(async (ev) => {
+          if (ev.payload.type === "enter" || ev.payload.type === "over") {
+            dropActive = true;
+            void setExpanded(false);
+          } else if (ev.payload.type === "leave") {
+            dropActive = false;
+          } else if (ev.payload.type === "drop") {
+            dropActive = false;
+            dropCooldownUntil = Date.now() + 2000;
+            void setExpanded(false);
+            const firstPath = ev.payload.paths[0];
+            if (firstPath) {
+              showBanner("Copying...", 4000, "clip", "#89b4fa");
+              const label = await safeInvoke<string>("copy_clipboard_path", { path: firstPath });
+              dropCooldownUntil = Date.now() + 900;
+              showBanner(label ?? "File Copied!", 2400, "clip", "#a6e3a1");
+            }
           }
-        }
-      });
-    } catch {}
+        });
+      } catch {}
+    }
     const cId = setInterval(() => {
       updateClock();
       checkAgendaReminders();
@@ -441,8 +479,9 @@
       clearInterval(cId);
       clearInterval(sId);
       clearInterval(oId);
-      void unlistenLeave.then((fn) => fn());
-      void unlistenNotif.then((fn) => fn());
+      if (unlistenSettings) void unlistenSettings.then((fn) => fn());
+      if (unlistenLeave) void unlistenLeave.then((fn) => fn());
+      if (unlistenNotif) void unlistenNotif.then((fn) => fn());
       if (unlistenDrag) void unlistenDrag.then((fn) => fn());
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -453,6 +492,14 @@
   });
 </script>
 
+{#if isSettingsWin}
+  <SettingsModal
+    settings={userSettings}
+    standalone={true}
+    onUpdate={updateSettings}
+    onClose={() => { if (inTauri) void getCurrentWebviewWindow().close(); }}
+  />
+{:else}
 <main class="stage">
   <div
     role="region"
@@ -462,11 +509,22 @@
     onpointerleave={handleMouseLeave}
     onmousedown={handleCompactAuxClick}
     onwheel={handleCompactWheel}
+    oncontextmenu={(e) => {
+      e.preventDefault();
+      if (enterTimer) clearTimeout(enterTimer);
+      ctxMenu = { x: e.clientX, y: e.clientY };
+    }}
     ondragover={(e) => { e.preventDefault(); dropActive = true; void setExpanded(false); }}
     ondragleave={() => (dropActive = false)}
     ondrop={handleDrop}
   >
-    <NotchShape fill={fillColor} stroke={strokeColor} bottomRadius={hovered ? 20 : 14}>
+    <NotchShape
+      fill={fillColor}
+      stroke={strokeColor}
+      bottomRadius={hovered ? 20 : 14}
+      minWidth={compactMinWidth}
+      animSpeed={userSettings.anim_speed}
+    >
       {#if dropActive}
         <div class="compact-row"><Icon name="clip" size={12} color="#89b4fa" /> Drop to Copy</div>
       {:else if bannerText}
@@ -543,9 +601,18 @@
                   class:active={notchStyle === "theme"}
                   title={`Style: ${notchStyle}`}
                   aria-label="Toggle theme style"
-                  onclick={() => { notchStyle = notchStyle === "black" ? "theme" : "black"; persistSettings(); }}
+                  onclick={() => patchSettings({ notch_style: notchStyle === "black" ? "theme" : "black" })}
                 >
                   <Icon name="palette" size={11} />
+                </button>
+                <button
+                  class="icon-btn"
+                  class:active={settingsOpen}
+                  title="Settings"
+                  aria-label="Settings"
+                  onclick={openSettings}
+                >
+                  <Icon name="settings" size={11} />
                 </button>
                 <button
                   class="icon-btn power-btn"
@@ -651,7 +718,7 @@
                         caffeine = next ?? !caffeine;
                       }}
                       onToggleDark={() => { darkMode = !darkMode; void safeInvoke("toggle_dark_mode", { dark: darkMode }); }}
-                      onToggleDnd={() => { dnd = !dnd; persistSettings(); }}
+                      onToggleDnd={() => patchSettings({ dnd: !dnd })}
                       onActionToast={async (msg) => {
                         if (msg.startsWith("Screenshot")) {
                           dropCooldownUntil = Date.now() + 1800;
@@ -676,10 +743,14 @@
               <NotificationsPage
                 items={notifications}
                 {dnd}
-                onToggleDnd={() => { dnd = !dnd; persistSettings(); }}
+                onToggleDnd={() => patchSettings({ dnd: !dnd })}
                 onClearAll={() => (notifications = [])}
                 onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
-                onActivate={(item) => { notifications = notifications.filter((n) => n.id !== item.id); void setExpanded(false); }}
+                onActivate={(item) => {
+                  notifications = notifications.filter((n) => n.id !== item.id);
+                  void setExpanded(false);
+                  void safeInvoke("focus_app_window", { app: item.app });
+                }}
               />
             {/if}
           </div>
@@ -693,6 +764,30 @@
     </NotchShape>
   </div>
 </main>
+
+{#if ctxMenu}
+  <ContextMenu
+    x={ctxMenu.x}
+    y={ctxMenu.y}
+    {notchStyle}
+    {dnd}
+    onClose={() => (ctxMenu = null)}
+    onToggleStyle={() => patchSettings({ notch_style: notchStyle === "black" ? "theme" : "black" })}
+    onToggleDnd={() => patchSettings({ dnd: !dnd })}
+    onOpenSettings={openSettings}
+    onReload={() => location.reload()}
+    onQuit={() => { if (inTauri) void safeInvoke("quit_app"); else showBanner("Quit (Desktop only)", 1400); }}
+  />
+{/if}
+
+{#if settingsOpen}
+  <SettingsModal
+    settings={userSettings}
+    onUpdate={updateSettings}
+    onClose={() => (settingsOpen = false)}
+  />
+{/if}
+{/if}
 
 <style>
   :global(html, body) {

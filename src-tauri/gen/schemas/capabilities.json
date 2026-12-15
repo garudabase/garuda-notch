@@ -1,1 +1,1 @@
-{"default":{"identifier":"default","description":"Default capability for GarudaNotch window","local":true,"windows":["notch"],"permissions":["core:default"]}}
+{"default":{"identifier":"default","description":"Default capability for GarudaNotch windows","local":true,"windows":["notch","settings"],"permissions":["core:default","core:window:allow-close","core:window:allow-start-dragging"]}}

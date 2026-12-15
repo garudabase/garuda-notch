@@ -68,9 +68,19 @@ pub struct NotchSnapshot {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
 pub struct UserSettings {
     pub notch_style: String,
     pub dnd: bool,
+    pub anim_speed: String,
+    pub notch_scale: String,
+    pub hover_delay_ms: u32,
+    pub osd_duration_ms: u32,
+    pub gesture_middle: bool,
+    pub gesture_wheel: bool,
+    pub media_osd: bool,
+    pub privacy_osd: bool,
+    pub muted_apps: Vec<String>,
 }
 
 impl Default for UserSettings {
@@ -78,6 +88,15 @@ impl Default for UserSettings {
         Self {
             notch_style: "black".to_string(),
             dnd: false,
+            anim_speed: "balanced".to_string(),
+            notch_scale: "standard".to_string(),
+            hover_delay_ms: 130,
+            osd_duration_ms: 1800,
+            gesture_middle: true,
+            gesture_wheel: true,
+            media_osd: true,
+            privacy_osd: true,
+            muted_apps: Vec::new(),
         }
     }
 }

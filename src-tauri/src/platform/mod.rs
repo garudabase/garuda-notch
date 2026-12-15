@@ -287,6 +287,16 @@ pub fn power_action(action: &str) -> Result<(), String> {
     }
 }
 
+pub fn focus_app_window(app_name: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    return linux_clipboard_power::focus_app_window(app_name);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = app_name;
+        Ok(())
+    }
+}
+
 pub fn list_wifi_networks() -> Vec<WifiNetwork> {
     #[cfg(target_os = "linux")]
     return linux_network::list_wifi_networks();
