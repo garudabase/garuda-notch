@@ -53,6 +53,7 @@ export interface UserSettings {
 export interface NotifPayload {
   id: number;
   app: string;
+  icon: string;
   summary: string;
   body: string;
 }

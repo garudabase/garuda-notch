@@ -30,6 +30,9 @@
   let bannerColor = $state("#a6e3a1");
   let bannerValue = $state<number | null>(null);
   let bannerGradient = $state("");
+  let bannerImage = $state("");
+  let powerOpen = $state(false);
+  let confirmPower = $state<"reboot" | "poweroff" | null>(null);
   let timeStr = $state("");
   let dateStr = $state("");
   let leaveTimer: ReturnType<typeof setTimeout> | undefined;
@@ -91,14 +94,16 @@
     color = "#a6e3a1",
     value: number | null = null,
     gradient = "",
+    image = "",
   ) {
     bannerText = msg;
     bannerIcon = icon;
     bannerColor = color;
     bannerValue = value;
     bannerGradient = gradient;
+    bannerImage = image;
     if (bannerTimer) clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => { bannerText = ""; bannerValue = null; }, ms);
+    bannerTimer = setTimeout(() => { bannerText = ""; bannerValue = null; bannerImage = ""; }, ms);
   }
 
   async function pollFastOsd() {
@@ -196,16 +201,31 @@
       const label = snap.media.artist && snap.media.artist !== "Unknown Artist"
         ? `${snap.media.title} — ${snap.media.artist}`
         : snap.media.title;
-      showBanner(label, 2600, "media", "#fab387");
+      showBanner(label, 2600, "media", "#fab387", null, "", snap.media.art_url);
     }
   }
 
   async function setExpanded(next: boolean) {
     if (hovered === next) return;
     hovered = next;
+    if (!next) {
+      powerOpen = false;
+      confirmPower = null;
+    }
     try {
       await invoke("set_notch_expanded", { expanded: next });
     } catch {}
+  }
+
+  async function runPowerAction(action: "lock" | "suspend" | "reboot" | "poweroff") {
+    if ((action === "reboot" || action === "poweroff") && confirmPower !== action) {
+      confirmPower = action;
+      return;
+    }
+    confirmPower = null;
+    powerOpen = false;
+    await setExpanded(false);
+    await safeInvoke("power_action", { action });
   }
 
   function handleMouseEnter() {
@@ -261,14 +281,14 @@
   function handleIncomingNotif(payload: NotifPayload) {
     const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
     notifications = [
-      { id: payload.id, app: payload.app, summary: payload.summary, body: payload.body, time: nowTime },
+      { id: payload.id, app: payload.app, icon: payload.icon, summary: payload.summary, body: payload.body, time: nowTime },
       ...notifications,
     ].slice(0, 30);
     if (!dnd && !hovered) {
       const preview = payload.summary
         ? payload.body ? `${payload.summary} · ${payload.body}` : payload.summary
         : payload.body;
-      showBanner(preview || payload.app, 2800, "bell", "#f9e2af");
+      showBanner(preview || payload.app, 2800, "bell", "#f9e2af", null, "", payload.icon);
     }
   }
 
@@ -348,7 +368,11 @@
         <div class="compact-row"><Icon name="clip" size={12} color="#89b4fa" /> Drop to Copy</div>
       {:else if bannerText}
         <div class="compact-row">
-          <Icon name={bannerIcon} size={12} color={bannerColor} />
+          {#if bannerImage}
+            <img class="osd-img" src={bannerImage} alt="" />
+          {:else}
+            <Icon name={bannerIcon} size={12} color={bannerColor} />
+          {/if}
           {#if bannerValue !== null}
             <div class="osd-bar">
               <div class="osd-fill" style:width={`${bannerValue}%`} style:background={bannerGradient}></div>
@@ -359,6 +383,16 @@
       {:else if !hovered}
         <div class="compact-row">
           <span>{timeStr}</span>
+          {#if mediaPlaying}
+            <span class="pill-badge music-badge">
+              {#if mediaArt}
+                <img class="mini-art" src={mediaArt} alt="" />
+              {:else}
+                <Icon name="media" size={10} />
+              {/if}
+              <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+            </span>
+          {/if}
           {#if timerSeconds > 0}<span class="pill-badge timer-badge"><Icon name="timer" size={10} /> {timerText}</span>{/if}
           {#if notifications.length > 0}<span class="pill-badge notif-badge"><Icon name="bell" size={10} /> {notifications.length}</span>{/if}
         </div>
@@ -370,12 +404,65 @@
             <header class="panel-header">
               <span>{dateStr} • {timeStr}</span>
               <div class="header-actions">
-                <button class="pill-btn icon-inline" onclick={cycleTimer}><Icon name="timer" size={10} /> {timerSeconds > 0 ? timerText : "Timer"}</button>
-                <button class="pill-btn icon-inline" onclick={() => { notchStyle = notchStyle === "black" ? "theme" : "black"; persistSettings(); }}><Icon name="palette" size={10} /> {notchStyle}</button>
+                <button
+                  class="icon-btn"
+                  class:has-text={timerSeconds > 0}
+                  class:active={timerSeconds > 0}
+                  title="Timer (5m / 15m / 25m)"
+                  aria-label="Timer"
+                  onclick={cycleTimer}
+                >
+                  <Icon name="timer" size={11} />
+                  {#if timerSeconds > 0}<span>{timerText}</span>{/if}
+                </button>
+                <button
+                  class="icon-btn"
+                  class:active={notchStyle === "theme"}
+                  title={`Style: ${notchStyle}`}
+                  aria-label="Toggle theme style"
+                  onclick={() => { notchStyle = notchStyle === "black" ? "theme" : "black"; persistSettings(); }}
+                >
+                  <Icon name="palette" size={11} />
+                </button>
+                <button
+                  class="icon-btn power-btn"
+                  class:active={powerOpen}
+                  title="Power Menu"
+                  aria-label="Power Menu"
+                  onclick={() => { confirmPower = null; powerOpen = !powerOpen; }}
+                >
+                  <Icon name="power" size={11} />
+                </button>
               </div>
             </header>
 
-            {#if rightPage === 0}
+            {#if powerOpen}
+              <div class="power-panel">
+                <div class="power-head">
+                  <button class="back-link" onclick={() => { confirmPower = null; powerOpen = false; }}>
+                    <Icon name="back" size={12} /> Power Session
+                  </button>
+                </div>
+                <div class="power-grid">
+                  <button class="power-card" onclick={() => runPowerAction("lock")}>
+                    <Icon name="lock" size={15} color="#89b4fa" />
+                    <span>Lock</span>
+                  </button>
+                  <button class="power-card" onclick={() => runPowerAction("suspend")}>
+                    <Icon name="moon" size={15} color="#cba6f7" />
+                    <span>Sleep</span>
+                  </button>
+                  <button class="power-card warn" onclick={() => runPowerAction("reboot")}>
+                    <Icon name="reboot" size={15} color="#fab387" />
+                    <span>{confirmPower === "reboot" ? "Confirm Reboot?" : "Reboot"}</span>
+                  </button>
+                  <button class="power-card danger" onclick={() => runPowerAction("poweroff")}>
+                    <Icon name="power" size={15} color="#f38ba8" />
+                    <span>{confirmPower === "poweroff" ? "Confirm Off?" : "Shut Down"}</span>
+                  </button>
+                </div>
+              </div>
+            {:else if rightPage === 0}
               <nav class="tabs">
                 <button class:active={sysTab === 0} onclick={() => (sysTab = 0)}>
                   <Icon name="system" size={12} />{#if sysTab === 0}<span>System & Media</span>{/if}
@@ -427,6 +514,7 @@
                       {powerProfile}
                       {caffeine}
                       {darkMode}
+                      {dnd}
                       onVolumeChange={(v) => { volume = v; void safeInvoke("set_volume", { volume: v }); }}
                       onToggleMute={() => { muted = !muted; void safeInvoke("toggle_mute"); }}
                       onBrightnessChange={(b) => { const safe = Math.max(5, b); brightness = safe; void safeInvoke("set_brightness", { brightness: safe }); }}
@@ -439,6 +527,7 @@
                         caffeine = next ?? !caffeine;
                       }}
                       onToggleDark={() => { darkMode = !darkMode; void safeInvoke("toggle_dark_mode", { dark: darkMode }); }}
+                      onToggleDnd={() => { dnd = !dnd; persistSettings(); }}
                       onActionToast={async (msg) => {
                         if (msg.startsWith("Screenshot")) {
                           dropCooldownUntil = Date.now() + 1800;
@@ -491,13 +580,23 @@
   .osd-bar { width: 72px; height: 5px; background: rgba(255, 255, 255, 0.2); border-radius: 999px; overflow: hidden; }
   .osd-fill { height: 100%; border-radius: 999px; transition: width 120ms ease-out; }
   .osd-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .osd-img { width: 15px; height: 15px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
   .pill-badge {
-    display: inline-flex; align-items: center; gap: 3px;
+    display: inline-flex; align-items: center; gap: 4px;
     padding: 1px 6px; border-radius: 999px; font-size: 10px; line-height: 14px; font-weight: 700;
+  }
+  .music-badge { background: rgba(245, 194, 231, 0.14); border: 1px solid rgba(245, 194, 231, 0.28); color: #f5c2e7; padding: 1px 6px 1px 3px; }
+  .mini-art { width: 13px; height: 13px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+  .eq-bars { display: inline-flex; align-items: flex-end; gap: 1.5px; height: 10px; }
+  .eq-bars i { width: 2px; height: 9px; border-radius: 2px; background: #f5c2e7; transform-origin: bottom; animation: eqBounce 0.75s ease-in-out infinite alternate; }
+  .eq-bars i:nth-child(2) { animation-delay: 0.22s; }
+  .eq-bars i:nth-child(3) { animation-delay: 0.42s; }
+  @keyframes eqBounce {
+    from { transform: scaleY(0.32); }
+    to { transform: scaleY(1); }
   }
   .timer-badge { background: rgba(137, 180, 250, 0.16); border: 1px solid rgba(137, 180, 250, 0.28); color: #89b4fa; }
   .notif-badge { background: rgba(249, 226, 175, 0.16); border: 1px solid rgba(249, 226, 175, 0.28); color: #f9e2af; }
-  .icon-inline { display: inline-flex; align-items: center; gap: 4px; }
 
   .dashboard { width: 616px; height: 274px; display: flex; gap: 10px; padding: 4px 0 6px; animation: panelIn 180ms cubic-bezier(0.22, 1, 0.36, 1); }
 
@@ -511,9 +610,33 @@
   }
   .right-col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; }
   .panel-header { display: flex; justify-content: space-between; align-items: center; font-size: 11px; color: #9e9689; }
-  .header-actions { display: flex; gap: 6px; }
-  .pill-btn { background: rgba(255, 255, 255, 0.1); border: none; padding: 2px 8px; border-radius: 999px; color: #eae2d4; font: inherit; font-size: 10px; text-transform: capitalize; cursor: pointer; }
-  .pill-btn:hover { background: rgba(255, 255, 255, 0.18); }
+  .header-actions { display: flex; align-items: center; gap: 5px; }
+  .icon-btn {
+    height: 22px; min-width: 22px; padding: 0 5px;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+    background: rgba(255, 255, 255, 0.09); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 999px; color: #d0c8ba; font: inherit; font-size: 10px; font-weight: 700;
+    cursor: pointer; transition: background 130ms, color 130ms, border-color 130ms;
+  }
+  .icon-btn.has-text { padding: 0 8px; }
+  .icon-btn:hover { background: rgba(255, 255, 255, 0.18); color: #eae2d4; }
+  .icon-btn.active { background: rgba(137, 180, 250, 0.2); border-color: rgba(137, 180, 250, 0.35); color: #89b4fa; }
+  .icon-btn.power-btn { color: #f38ba8; }
+  .icon-btn.power-btn:hover, .icon-btn.power-btn.active { background: rgba(243, 139, 168, 0.22); border-color: rgba(243, 139, 168, 0.38); color: #f38ba8; }
+
+  .power-panel { flex: 1; display: flex; flex-direction: column; gap: 8px; animation: fadeIn 150ms ease-out; }
+  .power-head { display: flex; align-items: center; }
+  .back-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .power-grid { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .power-card {
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 10px; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700;
+    cursor: pointer; transition: background 120ms;
+  }
+  .power-card:hover { background: rgba(255, 255, 255, 0.15); }
+  .power-card.warn { color: #fab387; }
+  .power-card.danger { color: #f38ba8; }
 
   .tabs { display: flex; gap: 6px; }
   .tabs button { display: flex; align-items: center; gap: 5px; background: transparent; border: none; color: #9e9689; padding: 4px 10px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 11px; transition: background 140ms, color 140ms; }

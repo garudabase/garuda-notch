@@ -36,13 +36,34 @@
     mediaProgress, batteryPercent, batteryStatus,
     onToggleMute, onVolumeChange, onToggleBt, onMediaPlayPause, onMediaPrev, onMediaNext, onSeek,
   }: Props = $props();
+
+  function marqueeOnHover(node: HTMLElement) {
+    const card = node.closest(".card") ?? node;
+    const enter = () => {
+      const diff = node.scrollWidth - node.clientWidth;
+      if (diff > 2) {
+        node.style.setProperty("--mq-dist", `-${diff + 6}px`);
+        node.style.setProperty("--mq-dur", `${Math.max(2.4, diff * 0.032)}s`);
+        node.classList.add("mq-run");
+      }
+    };
+    const leave = () => node.classList.remove("mq-run");
+    card.addEventListener("pointerenter", enter);
+    card.addEventListener("pointerleave", leave);
+    return {
+      destroy() {
+        card.removeEventListener("pointerenter", enter);
+        card.removeEventListener("pointerleave", leave);
+      },
+    };
+  }
 </script>
 
 <div class="sys-wrap">
   <div class="grid-3">
     <div class="card cpu-card">
       <div class="title cpu-t icon-row"><Icon name="cpu" size={12} /> CPU: {cpuPercent}%{cpuTemp > 0 ? ` • ${cpuTemp}°` : ""}</div>
-      <div class="sub">{cpuName}</div>
+      <div class="mq-clip"><div class="sub" use:marqueeOnHover>{cpuName}</div></div>
     </div>
 
     <div class="card ram-card">
@@ -91,8 +112,8 @@
           {/if}
         </div>
         <div class="media-meta">
-          <div class="title">{mediaTitle}</div>
-          <div class="sub">{mediaArtist}</div>
+          <div class="mq-clip"><div class="title" use:marqueeOnHover>{mediaTitle}</div></div>
+          <div class="mq-clip"><div class="sub" use:marqueeOnHover>{mediaArtist}</div></div>
         </div>
         <div class="controls">
           <button onclick={onMediaPrev} aria-label="Previous"><Icon name="prev" size={11} /></button>
@@ -158,7 +179,18 @@
   .media-top { display: flex; align-items: center; gap: 8px; }
   .art { width: 28px; height: 28px; border-radius: 6px; background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa); color: #11111b; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; overflow: hidden; }
   .art-img { width: 100%; height: 100%; object-fit: cover; display: block; }
-  .media-meta { flex: 1; min-width: 0; }
+  .media-meta { flex: 1; min-width: 0; overflow: hidden; }
+  .mq-clip { overflow: hidden; width: 100%; }
+  :global(.mq-run) {
+    display: inline-block !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    animation: mqSlide var(--mq-dur, 3s) ease-in-out infinite alternate;
+  }
+  @keyframes mqSlide {
+    0%, 16% { transform: translateX(0); }
+    84%, 100% { transform: translateX(var(--mq-dist, -40px)); }
+  }
   .controls { display: flex; gap: 4px; }
   .controls button { background: none; border: none; color: #eae2d4; cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
   .controls button:hover { background: rgba(255, 255, 255, 0.14); }

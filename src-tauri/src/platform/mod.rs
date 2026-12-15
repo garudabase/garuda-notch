@@ -5,6 +5,8 @@ mod linux_clipboard_power;
 #[cfg(target_os = "linux")]
 mod linux_controls;
 #[cfg(target_os = "linux")]
+mod linux_icons;
+#[cfg(target_os = "linux")]
 mod linux_notify;
 #[cfg(target_os = "macos")]
 mod macos;

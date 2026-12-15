@@ -10,23 +10,24 @@
     powerProfile: "balanced" | "performance" | "power-saver";
     caffeine: boolean;
     darkMode: boolean;
+    dnd: boolean;
     onVolumeChange: (v: number) => void;
     onToggleMute: () => void;
     onBrightnessChange: (v: number) => void;
     onCyclePower: () => void;
     onToggleCaffeine: () => void;
     onToggleDark: () => void;
+    onToggleDnd: () => void;
     onActionToast: (msg: string) => void;
   }
 
   let {
-    volume, muted, brightness, powerProfile, caffeine, darkMode,
-    onVolumeChange, onToggleMute, onBrightnessChange, onCyclePower, onToggleCaffeine, onToggleDark, onActionToast,
+    volume, muted, brightness, powerProfile, caffeine, darkMode, dnd,
+    onVolumeChange, onToggleMute, onBrightnessChange, onCyclePower, onToggleCaffeine, onToggleDark, onToggleDnd, onActionToast,
   }: Props = $props();
 
-  let subView = $state<"main" | "clip" | "power">("main");
+  let subView = $state<"main" | "clip">("main");
   let clips = $state<ClipItem[]>([]);
-  let confirmAction = $state<"reboot" | "poweroff" | null>(null);
 
   async function openClipView() {
     subView = "clip";
@@ -42,16 +43,6 @@
   async function wipeClips() {
     await safeInvoke("clear_clipboard_history");
     clips = [];
-  }
-
-  async function runPower(action: "lock" | "suspend" | "reboot" | "poweroff") {
-    if ((action === "reboot" || action === "poweroff") && confirmAction !== action) {
-      confirmAction = action;
-      return;
-    }
-    confirmAction = null;
-    subView = "main";
-    await safeInvoke("power_action", { action });
   }
 </script>
 
@@ -108,13 +99,13 @@
         <Icon name="clip" size={12} color="#74c7ec" />
         <span>Clip</span>
       </button>
-      <button class="tile danger" onclick={() => { confirmAction = null; subView = "power"; }}>
-        <Icon name="power" size={12} color="#f38ba8" />
-        <span>Power</span>
+      <button class="tile" class:dnd-active={dnd} onclick={onToggleDnd}>
+        <Icon name="bell" size={12} color={dnd ? "#f38ba8" : "#f9e2af"} />
+        <span>{dnd ? "DND On" : "DND"}</span>
       </button>
     </div>
   </div>
-{:else if subView === "clip"}
+{:else}
   <div class="sub-wrap">
     <div class="row-between">
       <button class="link-btn icon-row" onclick={() => (subView = "main")}><Icon name="back" size={12} /> Clipboard ({clips.length})</button>
@@ -133,30 +124,6 @@
       {/if}
     </div>
   </div>
-{:else}
-  <div class="sub-wrap">
-    <div class="row-between">
-      <button class="link-btn icon-row" onclick={() => { confirmAction = null; subView = "main"; }}><Icon name="back" size={12} /> Power Session</button>
-    </div>
-    <div class="power-grid">
-      <button class="power-tile" onclick={() => runPower("lock")}>
-        <Icon name="lock" size={14} color="#89b4fa" />
-        <span>Lock</span>
-      </button>
-      <button class="power-tile" onclick={() => runPower("suspend")}>
-        <Icon name="moon" size={14} color="#cba6f7" />
-        <span>Sleep</span>
-      </button>
-      <button class="power-tile warn" onclick={() => runPower("reboot")}>
-        <Icon name="reboot" size={14} color="#fab387" />
-        <span>{confirmAction === "reboot" ? "Confirm Reboot?" : "Reboot"}</span>
-      </button>
-      <button class="power-tile danger" onclick={() => runPower("poweroff")}>
-        <Icon name="power" size={14} color="#f38ba8" />
-        <span>{confirmAction === "poweroff" ? "Confirm Off?" : "Shut Down"}</span>
-      </button>
-    </div>
-  </div>
 {/if}
 
 <style>
@@ -170,20 +137,16 @@
   .bri-lbl { color: #f9e2af; }
 
   .toggles-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .tile, .power-tile {
+  .tile {
+    height: 36px;
     display: flex; align-items: center; justify-content: center; gap: 5px;
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 9px; color: #eae2d4; font: inherit; font-size: 10px; font-weight: 700;
     cursor: pointer; transition: background 120ms;
   }
-  .tile { height: 36px; }
-  .tile:hover, .power-tile:hover { background: rgba(255, 255, 255, 0.15); }
+  .tile:hover { background: rgba(255, 255, 255, 0.15); }
   .tile.active { background: rgba(199, 197, 211, 0.24); color: #c7c5d3; }
-  .tile.danger, .power-tile.danger { color: #f38ba8; }
-  .power-tile.warn { color: #fab387; }
-
-  .power-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; flex: 1; }
-  .power-tile { height: 68px; flex-direction: column; gap: 6px; font-size: 11px; }
+  .tile.dnd-active { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
 
   .mini-btn { background: rgba(243, 139, 168, 0.16); border: none; color: #f38ba8; border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
   .clip-list { display: flex; flex-direction: column; gap: 4px; max-height: 158px; overflow-y: auto; padding-right: 2px; }

@@ -37,6 +37,20 @@ fn sniff_image_mime(bytes: &[u8]) -> &'static str {
     }
 }
 
+pub(super) fn encode_data_uri(path: &Path) -> Option<String> {
+    let bytes = fs::read(path).ok()?;
+    if bytes.is_empty() || bytes.len() > 2_000_000 {
+        return None;
+    }
+    let is_svg = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|e| e.eq_ignore_ascii_case("svg"))
+        .unwrap_or(false);
+    let mime = if is_svg { "image/svg+xml" } else { sniff_image_mime(&bytes) };
+    Some(format!("data:{mime};base64,{}", encode_base64(&bytes)))
+}
+
 pub(super) fn resolve_art_url(raw: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {

@@ -4,6 +4,7 @@
   export interface NotifItem {
     id: number;
     app: string;
+    icon?: string;
     summary: string;
     body: string;
     time: string;
@@ -39,7 +40,14 @@
       {#each items as item (item.id)}
         <div class="notif-card" role="button" tabindex="0" onclick={() => onActivate(item)} onkeydown={(e) => e.key === "Enter" && onActivate(item)}>
           <div class="meta">
-            <span class="app">{item.app}</span>
+            <div class="app-row">
+              {#if item.icon}
+                <img class="app-icon" src={item.icon} alt="" />
+              {:else}
+                <span class="app-fallback"><Icon name="bell" size={10} color="#f9e2af" /></span>
+              {/if}
+              <span class="app">{item.app}</span>
+            </div>
             <div class="right-meta">
               <span class="time">{item.time}</span>
               <button
@@ -97,8 +105,11 @@
   }
   .notif-card:hover { background: rgba(255, 255, 255, 0.14); }
 
-  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 10px; margin-bottom: 2px; }
-  .app { color: #c7c5d3; font-weight: 700; }
+  .meta { display: flex; justify-content: space-between; align-items: center; font-size: 10px; margin-bottom: 3px; }
+  .app-row { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
+  .app-icon { width: 15px; height: 15px; border-radius: 4px; object-fit: contain; flex-shrink: 0; }
+  .app-fallback { width: 15px; height: 15px; border-radius: 4px; background: rgba(249, 226, 175, 0.16); display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .app { color: #c7c5d3; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .right-meta { display: flex; align-items: center; gap: 6px; color: #7a7368; font-size: 9px; }
   .close-btn { background: none; border: none; color: #7a7368; cursor: pointer; font-size: 9px; padding: 0 2px; }
   .close-btn:hover { color: #eae2d4; }

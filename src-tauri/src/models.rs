@@ -86,6 +86,7 @@ impl Default for UserSettings {
 pub struct NotifPayload {
     pub id: u64,
     pub app: String,
+    pub icon: String,
     pub summary: String,
     pub body: String,
 }
