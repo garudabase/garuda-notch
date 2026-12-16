@@ -9,7 +9,6 @@ const LAYER_TOP: c_int = 2;
 const EDGE_TOP: c_int = 2;
 const KEYBOARD_NONE: c_int = 0;
 const KEYBOARD_EXCLUSIVE: c_int = 1;
-const KEYBOARD_ON_DEMAND: c_int = 2;
 
 extern "C" {
     fn gtk_layer_is_supported() -> c_int;

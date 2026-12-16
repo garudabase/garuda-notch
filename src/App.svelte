@@ -824,8 +824,10 @@
         return;
       }
       if (!hovered || timerOpen || powerOpen || settingsOpen) return;
-      const tag = (document.activeElement as HTMLElement | null)?.tagName;
+      const activeEl = document.activeElement as HTMLElement | null;
+      const tag = activeEl?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const inLeft = !!activeEl?.closest(".cal");
       if (e.key >= "1" && e.key <= "6") {
         const idx = Number(e.key) - 1;
         if (visibleRightTabs[idx]) sysTabId = visibleRightTabs[idx].id;
@@ -835,15 +837,23 @@
       } else if ((e.altKey && e.key === "ArrowLeft") || e.key === "[") {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: -1 }));
-      } else if (e.key === "ArrowRight" || (e.key === "Tab" && !e.shiftKey)) {
+      } else if (e.key === "ArrowRight") {
         e.preventDefault();
-        const total = visibleRightTabs.length;
-        sysTabId = visibleRightTabs[(sysTabIdx + 1) % total].id;
-      } else if (e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey)) {
+        if (inLeft) {
+          window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: 1 }));
+        } else {
+          const total = visibleRightTabs.length;
+          sysTabId = visibleRightTabs[(sysTabIdx + 1) % total].id;
+        }
+      } else if (e.key === "ArrowLeft") {
         e.preventDefault();
-        const total = visibleRightTabs.length;
-        sysTabId = visibleRightTabs[(sysTabIdx - 1 + total) % total].id;
-      } else if (e.code === "Space") {
+        if (inLeft) {
+          window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: -1 }));
+        } else {
+          const total = visibleRightTabs.length;
+          sysTabId = visibleRightTabs[(sysTabIdx - 1 + total) % total].id;
+        }
+      } else if (e.code === "Space" && tag !== "BUTTON" && activeEl?.getAttribute("role") !== "button") {
         e.preventDefault();
         mediaPlaying = !mediaPlaying;
         void safeInvoke("media_action", { action: "play-pause" });
@@ -1580,4 +1590,10 @@
   .carousel-viewport { flex: 1; overflow: hidden; min-width: 0; }
   .carousel-track { display: flex; width: 600%; height: 100%; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
   .slide { width: calc(100% / 6); height: 100%; min-width: 0; flex-shrink: 0; overflow-y: auto; overflow-x: hidden; }
+  :global(.dashboard button:focus-visible),
+  :global(.dashboard [role="button"]:focus-visible),
+  :global(.dashboard [role="slider"]:focus-visible) {
+    outline: 1.5px solid #89b4fa;
+    outline-offset: 1px;
+  }
 </style>
