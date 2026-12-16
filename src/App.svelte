@@ -817,15 +817,32 @@
     }
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (settingsOpen) { settingsOpen = false; return; }
+        if (timerOpen) { timerOpen = false; return; }
+        if (powerOpen) { powerOpen = false; confirmPower = null; return; }
         forceCollapse();
         return;
       }
-      if (!hovered || timerOpen || powerOpen) return;
+      if (!hovered || timerOpen || powerOpen || settingsOpen) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA") return;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       if (e.key >= "1" && e.key <= "6") {
         const idx = Number(e.key) - 1;
         if (visibleRightTabs[idx]) sysTabId = visibleRightTabs[idx].id;
+      } else if ((e.altKey && e.key === "ArrowRight") || e.key === "]") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: 1 }));
+      } else if ((e.altKey && e.key === "ArrowLeft") || e.key === "[") {
+        e.preventDefault();
+        window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: -1 }));
+      } else if (e.key === "ArrowRight" || (e.key === "Tab" && !e.shiftKey)) {
+        e.preventDefault();
+        const total = visibleRightTabs.length;
+        sysTabId = visibleRightTabs[(sysTabIdx + 1) % total].id;
+      } else if (e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey)) {
+        e.preventDefault();
+        const total = visibleRightTabs.length;
+        sysTabId = visibleRightTabs[(sysTabIdx - 1 + total) % total].id;
       } else if (e.code === "Space") {
         e.preventDefault();
         mediaPlaying = !mediaPlaying;
@@ -862,6 +879,18 @@
     window.addEventListener("keydown", onKeyDown);
     const unlistenLeave = inTauri ? listen("notch://pointer-left", () => handleMouseLeave()) : null;
     const unlistenNotif = inTauri ? listen<NotifPayload>("notch://notification", (ev) => handleIncomingNotif(ev.payload)) : null;
+    const unlistenToggle = inTauri
+      ? listen("notch://toggle", () => {
+          if (hovered) {
+            forceCollapse();
+          } else {
+            if (enterTimer) clearTimeout(enterTimer);
+            if (leaveTimer) clearTimeout(leaveTimer);
+            bannerText = "";
+            void setExpanded(true);
+          }
+        })
+      : null;
     let unlistenDrag: Promise<() => void> | null = null;
     if (inTauri) {
       try {
@@ -929,6 +958,7 @@
       if (unlistenSettings) void unlistenSettings.then((fn) => fn());
       if (unlistenLeave) void unlistenLeave.then((fn) => fn());
       if (unlistenNotif) void unlistenNotif.then((fn) => fn());
+      if (unlistenToggle) void unlistenToggle.then((fn) => fn());
       if (unlistenDrag) void unlistenDrag.then((fn) => fn());
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);

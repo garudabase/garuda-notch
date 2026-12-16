@@ -230,6 +230,14 @@
     void safeInvoke<string>("get_notes").then((txt) => {
       if (txt !== null) noteText = txt;
     });
+    const onLeftStep = (e: Event) => {
+      const delta = (e as CustomEvent<number>).detail || 1;
+      const total = visibleTabs.length;
+      const cur = Math.max(0, visibleTabs.findIndex((t) => t.id === pageId));
+      pageId = visibleTabs[(cur + delta + total) % total].id;
+    };
+    window.addEventListener("garuda-notch:left-tab-step", onLeftStep);
+    return () => window.removeEventListener("garuda-notch:left-tab-step", onLeftStep);
   });
 
   interface DayCell {

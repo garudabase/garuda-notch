@@ -761,6 +761,40 @@ fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) {
     }
 }
 
+#[cfg(unix)]
+fn ipc_socket_path() -> std::path::PathBuf {
+    if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
+        return std::path::PathBuf::from(dir).join("garuda-notch.sock");
+    }
+    std::path::PathBuf::from("/tmp/garuda-notch.sock")
+}
+
+pub fn send_toggle_ipc() -> bool {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(ipc_socket_path()) {
+            let _ = stream.write_all(b"toggle\n");
+            return true;
+        }
+    }
+    false
+}
+
+#[cfg(unix)]
+fn start_ipc_listener(app: tauri::AppHandle) {
+    std::thread::spawn(move || {
+        let path = ipc_socket_path();
+        let _ = std::fs::remove_file(&path);
+        if let Ok(listener) = std::os::unix::net::UnixListener::bind(&path) {
+            for conn in listener.incoming().flatten() {
+                drop(conn);
+                let _ = app.emit("notch://toggle", ());
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut sys = System::new_all();
@@ -782,6 +816,8 @@ pub fn run() {
                 }
             }
             platform::start_notification_listener(app.handle().clone());
+            #[cfg(unix)]
+            start_ipc_listener(app.handle().clone());
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
