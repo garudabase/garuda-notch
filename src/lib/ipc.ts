@@ -96,6 +96,13 @@ export interface ProcessMonitor {
   disks: DiskPart[];
 }
 
+export interface DesktopApp {
+  name: string;
+  exec: string;
+  comment: string;
+  keywords: string;
+}
+
 export type PillItemId =
   | "garuda"
   | "clock"

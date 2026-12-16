@@ -421,6 +421,93 @@ fn log_error(source: String, message: String) {
 }
 
 #[tauri::command]
+fn list_desktop_apps() -> Vec<models::DesktopApp> {
+    let mut dirs = vec![std::path::PathBuf::from("/usr/share/applications")];
+    if let Some(home) = std::env::var_os("HOME") {
+        dirs.push(std::path::PathBuf::from(&home).join(".local/share/applications"));
+        dirs.push(std::path::PathBuf::from("/var/lib/flatpak/exports/share/applications"));
+        dirs.push(std::path::PathBuf::from(home).join(".local/share/flatpak/exports/share/applications"));
+    }
+
+    let mut seen = std::collections::HashSet::new();
+    let mut apps = Vec::new();
+
+    for dir in dirs {
+        let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("desktop") {
+                continue;
+            }
+            let Ok(content) = std::fs::read_to_string(&path) else { continue };
+            let mut in_entry = false;
+            let mut app_type = String::new();
+            let mut name = String::new();
+            let mut exec = String::new();
+            let mut comment = String::new();
+            let mut keywords = String::new();
+            let mut no_display = false;
+            let mut hidden = false;
+
+            for line in content.lines() {
+                let l = line.trim();
+                if l.starts_with('[') {
+                    in_entry = l == "[Desktop Entry]";
+                    continue;
+                }
+                if !in_entry || l.is_empty() || l.starts_with('#') {
+                    continue;
+                }
+                if let Some((k, v)) = l.split_once('=') {
+                    match k {
+                        "Type" => app_type = v.to_string(),
+                        "Name" if name.is_empty() => name = v.to_string(),
+                        "Exec" if exec.is_empty() => exec = v.to_string(),
+                        "Comment" if comment.is_empty() => comment = v.to_string(),
+                        "Keywords" if keywords.is_empty() => keywords = v.to_string(),
+                        "NoDisplay" => no_display = v.eq_ignore_ascii_case("true"),
+                        "Hidden" => hidden = v.eq_ignore_ascii_case("true"),
+                        _ => {}
+                    }
+                }
+            }
+
+            if app_type != "Application" || no_display || hidden || name.is_empty() || exec.is_empty() {
+                continue;
+            }
+            let cleaned_exec: String = exec
+                .split_whitespace()
+                .filter(|tok| !matches!(*tok, "%u" | "%U" | "%f" | "%F" | "%i" | "%c" | "%k" | "%d" | "%D" | "%n" | "%N" | "%v" | "%m"))
+                .collect::<Vec<_>>()
+                .join(" ");
+            if cleaned_exec.is_empty() {
+                continue;
+            }
+            if seen.insert(name.to_lowercase()) {
+                apps.push(models::DesktopApp {
+                    name,
+                    exec: cleaned_exec,
+                    comment,
+                    keywords,
+                });
+            }
+        }
+    }
+
+    apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+    apps
+}
+
+#[tauri::command]
+fn launch_desktop_app(exec: String) -> Result<(), String> {
+    Command::new("sh")
+        .args(["-c", &format!("{exec} >/dev/null 2>&1 &")])
+        .spawn()
+        .map_err(|e| format!("launch failed: {e}"))?;
+    Ok(())
+}
+
+#[tauri::command]
 fn launch_tool(cmd: String) -> Result<(), String> {
     match cmd.as_str() {
         "kitty" => {
@@ -769,27 +856,36 @@ fn ipc_socket_path() -> std::path::PathBuf {
     std::path::PathBuf::from("/tmp/garuda-notch.sock")
 }
 
-pub fn send_toggle_ipc() -> bool {
+pub fn send_ipc_cmd(cmd: &str) -> bool {
     #[cfg(unix)]
     {
         use std::io::Write;
         if let Ok(mut stream) = std::os::unix::net::UnixStream::connect(ipc_socket_path()) {
-            let _ = stream.write_all(b"toggle\n");
+            let _ = stream.write_all(format!("{cmd}\n").as_bytes());
             return true;
         }
     }
+    #[cfg(not(unix))]
+    let _ = cmd;
     false
 }
 
 #[cfg(unix)]
 fn start_ipc_listener(app: tauri::AppHandle) {
     std::thread::spawn(move || {
+        use std::io::Read;
         let path = ipc_socket_path();
         let _ = std::fs::remove_file(&path);
         if let Ok(listener) = std::os::unix::net::UnixListener::bind(&path) {
-            for conn in listener.incoming().flatten() {
-                drop(conn);
-                let _ = app.emit("notch://toggle", ());
+            for mut conn in listener.incoming().flatten() {
+                let mut buf = String::new();
+                let _ = conn.read_to_string(&mut buf);
+                let cmd = buf.trim();
+                if cmd == "launcher" {
+                    let _ = app.emit("notch://launcher", ());
+                } else {
+                    let _ = app.emit("notch://toggle", ());
+                }
             }
         }
     });
@@ -878,6 +974,8 @@ pub fn run() {
             list_open_ports,
             pick_screen_color,
             launch_tool,
+            list_desktop_apps,
+            launch_desktop_app,
             log_error
         ])
         .run(tauri::generate_context!())

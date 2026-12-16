@@ -36,6 +36,7 @@
   import ShelfTab, { type ShelfItem } from "./lib/components/ShelfTab.svelte";
   import ToolsTab from "./lib/components/ToolsTab.svelte";
   import PowerPanel from "./lib/components/PowerPanel.svelte";
+  import LauncherPanel from "./lib/components/LauncherPanel.svelte";
 
   const isSettingsWin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "settings";
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -105,6 +106,7 @@
   let bannerActionPath = $state("");
   let powerOpen = $state(false);
   let timerOpen = $state(false);
+  let launcherOpen = $state(false);
   let timerRunning = $state(false);
   let pomoPhase = $state<"focus" | "break" | null>(null);
   let pomoAutoDnd = $state(true);
@@ -463,6 +465,7 @@
     if (!next) {
       powerOpen = false;
       timerOpen = false;
+      launcherOpen = false;
       confirmPower = null;
     }
     try {
@@ -818,12 +821,13 @@
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (settingsOpen) { settingsOpen = false; return; }
+        if (launcherOpen) { launcherOpen = false; forceCollapse(); return; }
         if (timerOpen) { timerOpen = false; return; }
         if (powerOpen) { powerOpen = false; confirmPower = null; return; }
         forceCollapse();
         return;
       }
-      if (!hovered || timerOpen || powerOpen || settingsOpen) return;
+      if (!hovered || timerOpen || powerOpen || settingsOpen || launcherOpen) return;
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -891,11 +895,27 @@
     const unlistenNotif = inTauri ? listen<NotifPayload>("notch://notification", (ev) => handleIncomingNotif(ev.payload)) : null;
     const unlistenToggle = inTauri
       ? listen("notch://toggle", () => {
-          if (hovered) {
+          if (hovered && !launcherOpen) {
             forceCollapse();
           } else {
             if (enterTimer) clearTimeout(enterTimer);
             if (leaveTimer) clearTimeout(leaveTimer);
+            launcherOpen = false;
+            bannerText = "";
+            void setExpanded(true, true);
+          }
+        })
+      : null;
+    const unlistenLauncher = inTauri
+      ? listen("notch://launcher", () => {
+          if (hovered && launcherOpen) {
+            forceCollapse();
+          } else {
+            if (enterTimer) clearTimeout(enterTimer);
+            if (leaveTimer) clearTimeout(leaveTimer);
+            powerOpen = false;
+            timerOpen = false;
+            launcherOpen = true;
             bannerText = "";
             void setExpanded(true, true);
           }
@@ -969,6 +989,7 @@
       if (unlistenLeave) void unlistenLeave.then((fn) => fn());
       if (unlistenNotif) void unlistenNotif.then((fn) => fn());
       if (unlistenToggle) void unlistenToggle.then((fn) => fn());
+      if (unlistenLauncher) void unlistenLauncher.then((fn) => fn());
       if (unlistenDrag) void unlistenDrag.then((fn) => fn());
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);
@@ -1207,6 +1228,15 @@
             {/if}
           {/each}
         </div>
+      {:else if launcherOpen}
+        <LauncherPanel
+          lang={userSettings.language}
+          onClose={forceCollapse}
+          onLaunched={(appName) => {
+            forceCollapse();
+            showBanner(`Opened ${appName}`, 1600, "search", "#89b4fa");
+          }}
+        />
       {:else}
         <div class="dashboard">
           <CalendarCard
@@ -1227,6 +1257,14 @@
             <header class="panel-header">
               <span>{dateStr} • {timeStr}</span>
               <div class="header-actions">
+                <button
+                  class="icon-btn"
+                  title="App Launcher (Super+Space)"
+                  aria-label="App Launcher"
+                  onclick={() => { powerOpen = false; timerOpen = false; launcherOpen = true; }}
+                >
+                  <Icon name="search" size={11} />
+                </button>
                 <button
                   class="icon-btn"
                   class:has-text={timerSeconds > 0}

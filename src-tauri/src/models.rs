@@ -135,6 +135,14 @@ pub struct PortEntry {
     pub process: String,
 }
 
+#[derive(Serialize, Clone)]
+pub struct DesktopApp {
+    pub name: String,
+    pub exec: String,
+    pub comment: String,
+    pub keywords: String,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct PillItemConfig {
     pub id: String,
