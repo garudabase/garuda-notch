@@ -175,6 +175,14 @@ pub struct AiChatMessage {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
+pub struct AiConversation {
+    pub id: String,
+    pub title: String,
+    pub updated_at: String,
+    pub messages: Vec<AiChatMessage>,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct PillItemConfig {
     pub id: String,
     pub mode: String,

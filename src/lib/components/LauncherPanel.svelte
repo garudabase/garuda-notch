@@ -3,6 +3,8 @@
   import { invoke } from "@tauri-apps/api/core";
   import {
     safeInvoke,
+    type AiChatMessage,
+    type AiConversation,
     type ClipItem,
     type DesktopApp,
     type FileEntry,
@@ -122,22 +124,52 @@
   let newSnipTitle = $state("");
   let newSnipContent = $state("");
   let newSnipTags = $state("");
-  interface AiMsg {
-    role: "user" | "assistant";
-    content: string;
-  }
-  let aiMessages = $state<AiMsg[]>([]);
+  let aiMessages = $state<AiChatMessage[]>([]);
+  let aiHistory = $state<AiConversation[]>([]);
+  let activeAiConvId = $state<string | null>(null);
   let aiFollowup = $state("");
   let aiLoading = $state(false);
   let aiError = $state("");
   let aiChatEl: HTMLDivElement | undefined = $state();
   let aiInputEl: HTMLInputElement | undefined = $state();
 
+  function persistAiConversation(msgs: AiChatMessage[]) {
+    if (msgs.length === 0) return;
+    const convId = activeAiConvId ?? `ai-${Date.now()}`;
+    activeAiConvId = convId;
+    const firstUser = msgs.find((m) => m.role === "user")?.content ?? "AI Chat";
+    const title = firstUser.length > 52 ? `${firstUser.slice(0, 52)}…` : firstUser;
+    const updated_at = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+    const entry: AiConversation = { id: convId, title, updated_at, messages: msgs };
+    const next = [entry, ...aiHistory.filter((c) => c.id !== convId)].slice(0, 20);
+    aiHistory = next;
+    void safeInvoke("save_ai_history", { items: next });
+  }
+
+  function openAiConversation(conv: AiConversation) {
+    activeAiConvId = conv.id;
+    aiMessages = conv.messages.map((m) => ({ ...m }));
+    aiError = "";
+    aiLoading = false;
+    navActive = false;
+    setTimeout(() => {
+      if (aiChatEl) aiChatEl.scrollTop = aiChatEl.scrollHeight;
+      aiInputEl?.focus();
+    }, 25);
+  }
+
+  function deleteAiConversation(id: string) {
+    const next = aiHistory.filter((c) => c.id !== id);
+    aiHistory = next;
+    void safeInvoke("save_ai_history", { items: next });
+  }
+
   async function runAskAi(promptText: string) {
     const clean = promptText.trim();
     if (!clean || aiLoading) return;
     const prevHistory = aiMessages.map((m) => ({ role: m.role, content: m.content }));
-    aiMessages = [...aiMessages, { role: "user", content: clean }];
+    const withUser: AiChatMessage[] = [...aiMessages, { role: "user", content: clean }];
+    aiMessages = withUser;
     aiFollowup = "";
     aiError = "";
     aiLoading = true;
@@ -145,7 +177,9 @@
     setTimeout(() => { if (aiChatEl) aiChatEl.scrollTop = aiChatEl.scrollHeight; }, 20);
     try {
       const res = await invoke<string>("ask_ai", { prompt: clean, history: prevHistory });
-      aiMessages = [...aiMessages, { role: "assistant", content: res }];
+      const finalMsgs: AiChatMessage[] = [...withUser, { role: "assistant", content: res }];
+      aiMessages = finalMsgs;
+      persistAiConversation(finalMsgs);
     } catch (e) {
       aiError = String(e);
     } finally {
@@ -157,12 +191,14 @@
     }
   }
 
-  function clearAiView() {
+  function clearAiView(showHistory = false) {
+    activeAiConvId = null;
     aiMessages = [];
     aiFollowup = "";
     aiError = "";
     aiLoading = false;
     navActive = false;
+    if (showHistory) query = "?";
     setTimeout(() => inputEl?.focus(), 15);
   }
   let clipItems = $state<ClipItem[]>([]);
@@ -288,6 +324,7 @@
     trErr = "";
     trPick = null;
     navActive = false;
+    activeAiConvId = null;
     aiMessages = [];
     aiFollowup = "";
     aiError = "";
@@ -528,6 +565,16 @@
   });
   const isAiPrefix = $derived(enableAi && query.trim().startsWith("?"));
   const aiPrefixPrompt = $derived(isAiPrefix ? query.trim().slice(1).trim() : "");
+  const filteredAiHistory = $derived.by(() => {
+    if (!isAiPrefix) return [];
+    const q = aiPrefixPrompt.toLowerCase();
+    if (!q) return aiHistory;
+    return aiHistory.filter(
+      (c) =>
+        c.title.toLowerCase().includes(q) ||
+        c.messages.some((m) => m.content.toLowerCase().includes(q)),
+    );
+  });
   const hasFallbackChoices = $derived(
     mode === "apps" &&
       query.trim().length > 0 &&
@@ -589,9 +636,11 @@
               ? filteredSnippets.length
               : isShellMode
                 ? filteredBins.length
-                : hasFallbackChoices
-                  ? (enableAi ? 2 : 1)
-                  : filtered.length;
+                : isAiPrefix
+                  ? filteredAiHistory.length
+                  : hasFallbackChoices
+                    ? (enableAi ? 2 : 1)
+                    : filtered.length;
   }
 
   function executeSelected() {
@@ -643,7 +692,14 @@
       return;
     }
     if (isAiPrefix) {
-      if (aiPrefixPrompt) void runAskAi(aiPrefixPrompt);
+      if (navActive && filteredAiHistory[idx]) {
+        openAiConversation(filteredAiHistory[idx]);
+      } else if (aiPrefixPrompt) {
+        activeAiConvId = null;
+        void runAskAi(aiPrefixPrompt);
+      } else if (filteredAiHistory[0]) {
+        openAiConversation(filteredAiHistory[0]);
+      }
       return;
     }
     if (hasFallbackChoices) {
@@ -748,6 +804,9 @@
     });
     void safeInvoke<SnippetItem[]>("list_snippets").then((res) => {
       if (res) snippets = res;
+    });
+    void safeInvoke<AiConversation[]>("list_ai_history").then((res) => {
+      if (res) aiHistory = res;
     });
     return () => {
       window.removeEventListener("keydown", handleWindowNavKey);
@@ -1122,7 +1181,10 @@
                 {lang === "id" ? "Settings AI" : "AI Settings"}
               </button>
             {/if}
-            <button type="button" class="ai-back" onclick={clearAiView}>
+            <button type="button" class="ai-back" onclick={() => clearAiView(true)}>
+              {lang === "id" ? "Riwayat" : "History"}
+            </button>
+            <button type="button" class="ai-back" onclick={() => clearAiView(false)}>
               {lang === "id" ? "Chat Baru" : "New Chat"}
             </button>
           </div>
@@ -1173,13 +1235,59 @@
         </form>
       </div>
     {:else if isAiPrefix}
-      <button type="button" class="instant-card ai-ask" onclick={() => aiPrefixPrompt && void runAskAi(aiPrefixPrompt)}>
-        <div class="inst-left">
-          <span class="inst-k">✨ {lang === "id" ? "Tanya AI" : "Ask AI"} ({aiModel || "Gemini"})</span>
-          <span class="inst-v">{aiPrefixPrompt || (lang === "id" ? "Ketik pertanyaan Anda..." : "Type your question...")}</span>
+      {#if aiPrefixPrompt}
+        <button
+          type="button"
+          class="instant-card ai-ask"
+          style="margin-bottom:7px;"
+          onclick={() => { activeAiConvId = null; void runAskAi(aiPrefixPrompt); }}
+        >
+          <div class="inst-left">
+            <span class="inst-k">✨ {lang === "id" ? "Tanya AI Baru" : "Ask AI"} ({aiModel || "Gemini"})</span>
+            <span class="inst-v">{aiPrefixPrompt}</span>
+          </div>
+          <span class="inst-tag">↵ Ask</span>
+        </button>
+      {/if}
+      {#if filteredAiHistory.length > 0}
+        <div class="snip-head">
+          <span class="snip-label">{lang === "id" ? "Riwayat Chat AI" : "AI Chat History"} ({filteredAiHistory.length})</span>
         </div>
-        <span class="inst-tag">↵ Ask</span>
-      </button>
+        <div class="app-grid" bind:this={gridEl}>
+          {#each filteredAiHistory as conv, i (conv.id)}
+            <div
+              class="app-card snip-card"
+              class:selected={navActive && i === selectedIdx}
+              role="button"
+              tabindex="0"
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
+              onclick={() => openAiConversation(conv)}
+              onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openAiConversation(conv); } }}
+            >
+              <span class="app-badge" style="background:rgba(203,166,247,0.18);color:#cba6f7;">✨</span>
+              <div class="app-meta">
+                <div class="app-name">{conv.title}</div>
+                <div class="app-sub">{conv.messages.length} {lang === "id" ? "pesan" : "msgs"} · {conv.updated_at}</div>
+              </div>
+              <button
+                type="button"
+                class="snip-del-btn"
+                title={lang === "id" ? "Hapus riwayat" : "Delete chat"}
+                aria-label="Delete chat"
+                onclick={(e) => { e.stopPropagation(); deleteAiConversation(conv.id); }}
+              >×</button>
+            </div>
+          {/each}
+        </div>
+      {:else if !aiPrefixPrompt}
+        <button type="button" class="instant-card ai-ask" onclick={() => inputEl?.focus()}>
+          <div class="inst-left">
+            <span class="inst-k">✨ {lang === "id" ? "Tanya AI" : "Ask AI"} ({aiModel || "Gemini"})</span>
+            <span class="inst-v">{lang === "id" ? "Ketik pertanyaan Anda..." : "Type your question..."}</span>
+          </div>
+          <span class="inst-tag">↵ Ask</span>
+        </button>
+      {/if}
     {:else if webAction}
       <button type="button" class="instant-card web" onclick={() => onLaunchExec(webAction.label, `xdg-open '${webAction.url.replace(/'/g, "'\\''")}'`)}>
         <div class="inst-left">

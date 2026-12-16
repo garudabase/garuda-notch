@@ -4,9 +4,9 @@ mod platform;
 mod settings;
 
 use models::{
-    AgendaItem, AiChatMessage, AudioBrightnessState, BtDevice, ClipItem, FastOsdState,
-    NotchSnapshot, ShelfItem, SnippetItem, SystemStats, SystemThemePalette, UserSettings,
-    WifiNetwork,
+    AgendaItem, AiChatMessage, AiConversation, AudioBrightnessState, BtDevice, ClipItem,
+    FastOsdState, NotchSnapshot, ShelfItem, SnippetItem, SystemStats, SystemThemePalette,
+    UserSettings, WifiNetwork,
 };
 use std::process::{Child, Command};
 use std::sync::Mutex;
@@ -1175,6 +1175,32 @@ fn save_snippets(items: Vec<SnippetItem>) -> Result<(), String> {
     std::fs::write(&p, json).map_err(|e| e.to_string())
 }
 
+fn ai_history_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    std::path::PathBuf::from(home).join(".config/garuda-notch/ai_history.json")
+}
+
+#[tauri::command]
+fn list_ai_history() -> Vec<AiConversation> {
+    let p = ai_history_path();
+    if let Ok(raw) = std::fs::read_to_string(&p) {
+        if let Ok(items) = serde_json::from_str::<Vec<AiConversation>>(&raw) {
+            return items;
+        }
+    }
+    Vec::new()
+}
+
+#[tauri::command]
+fn save_ai_history(items: Vec<AiConversation>) -> Result<(), String> {
+    let p = ai_history_path();
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let json = serde_json::to_string_pretty(&items).map_err(|e| e.to_string())?;
+    std::fs::write(&p, json).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 async fn ask_ai(prompt: String, history: Option<Vec<AiChatMessage>>) -> Result<String, String> {
     let q = prompt.trim().to_string();
@@ -1438,6 +1464,8 @@ pub fn run() {
             get_system_theme,
             list_snippets,
             save_snippets,
+            list_ai_history,
+            save_ai_history,
             ask_ai,
             log_error
         ])

@@ -124,6 +124,18 @@ export interface SnippetItem {
   tags: string;
 }
 
+export interface AiChatMessage {
+  role: "user" | "assistant";
+  content: string;
+}
+
+export interface AiConversation {
+  id: string;
+  title: string;
+  updated_at: string;
+  messages: AiChatMessage[];
+}
+
 export type PillItemId =
   | "garuda"
   | "clock"
