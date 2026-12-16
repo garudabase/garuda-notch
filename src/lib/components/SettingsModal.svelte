@@ -706,6 +706,12 @@
           </label>
 
         {:else if activeTab === "ai"}
+          <label class="toggle-row">
+            <span>{settings.language === "id" ? "Aktifkan AI Assistant di Launcher (?ai & fallback)" : "Enable AI Assistant in Launcher (?ai & fallback)"}</span>
+            <input type="checkbox" checked={settings.ai_enabled === true} onchange={(e) => patch({ ai_enabled: e.currentTarget.checked })} />
+          </label>
+
+          {#if settings.ai_enabled === true}
           <div class="group-label">{settings.language === "id" ? "Provider AI" : "AI Provider"}</div>
           <div class="seg-track">
             <button
@@ -789,6 +795,13 @@
               ? "Di Super+Space (Apps): ketik ? pertanyaan untuk tanya AI langsung, atau ketik apa saja yang tidak cocok dengan nama app untuk opsi Search Google / Tanya AI."
               : "In Super+Space (Apps): type ? your question to ask AI directly, or type anything with no matching app to pick Search Google or Ask AI."}
           </div>
+          {:else}
+            <div class="hint">
+              {settings.language === "id"
+                ? "AI Assistant nonaktif secara default. Aktifkan toggle di atas untuk mengatur Gemini API atau OpenAI Compatible."
+                : "AI Assistant is off by default. Enable the toggle above to configure Gemini API or any OpenAI-compatible endpoint."}
+            </div>
+          {/if}
 
         {:else if activeTab === "behavior"}
           <div class="field">

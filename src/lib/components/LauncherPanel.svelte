@@ -39,6 +39,7 @@
     enableTerminal?: boolean;
     enableWeb?: boolean;
     enableSnippets?: boolean;
+    enableAi?: boolean;
     lang?: Lang;
     terminalApp?: string;
     aiModel?: string;
@@ -57,6 +58,7 @@
     enableTerminal = true,
     enableWeb = true,
     enableSnippets = true,
+    enableAi = false,
     lang = "en",
     terminalApp = "kitty",
     aiModel = "gemini-2.5-flash",
@@ -506,7 +508,7 @@
     }
     return matches;
   });
-  const isAiPrefix = $derived(query.trim().startsWith("?"));
+  const isAiPrefix = $derived(enableAi && query.trim().startsWith("?"));
   const aiPrefixPrompt = $derived(isAiPrefix ? query.trim().slice(1).trim() : "");
   const hasFallbackChoices = $derived(
     mode === "apps" &&
@@ -617,7 +619,7 @@
       }
       if (hasFallbackChoices) {
         const q = query.trim();
-        if (selectedIdx === 0) {
+        if (!enableAi || selectedIdx === 0) {
           const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
           onLaunchExec(`Google: ${q}`, `xdg-open '${url.replace(/'/g, "'\\''")}'`);
         } else {
@@ -653,7 +655,7 @@
                 : isShellMode
                   ? filteredBins.length
                   : hasFallbackChoices
-                    ? 2
+                    ? (enableAi ? 2 : 1)
                     : filtered.length;
     if (len === 0) return;
 
@@ -725,8 +727,8 @@
                 ? "Cari file di Projects / Downloads / Docs..."
                 : "Search files in Projects / Downloads / Docs..."
               : lang === "id"
-                ? "Cari app, ?ai, !aksi, > cmd, ;snip, 25*4..."
-                : "Search apps, ?ai, !action, > cmd, ;snip, 25*4..."}
+                ? (enableAi ? "Cari app, ?ai, !aksi, > cmd, ;snip, 25*4..." : "Cari app, !aksi, > cmd, ;snip, 25*4...")
+                : (enableAi ? "Search apps, ?ai, !action, > cmd, ;snip, 25*4..." : "Search apps, !action, > cmd, ;snip, 25*4...")}
       bind:value={query}
       onkeydown={handleKeyDown}
     />
@@ -1125,20 +1127,22 @@
           </div>
           {#if selectedIdx === 0}<span class="enter-tag">↵</span>{/if}
         </button>
-        <button
-          type="button"
-          class="app-card"
-          class:selected={selectedIdx === 1}
-          onmouseenter={() => (selectedIdx = 1)}
-          onclick={() => void runAskAi(query.trim())}
-        >
-          <span class="app-badge" style="background:rgba(203,166,247,0.2);color:#cba6f7;">✨</span>
-          <div class="app-meta">
-            <div class="app-name">{lang === "id" ? "Tanya AI" : "Ask AI"} ({aiModel || "Gemini"})</div>
-            <div class="app-sub">"{query.trim()}"</div>
-          </div>
-          {#if selectedIdx === 1}<span class="enter-tag">↵</span>{/if}
-        </button>
+        {#if enableAi}
+          <button
+            type="button"
+            class="app-card"
+            class:selected={selectedIdx === 1}
+            onmouseenter={() => (selectedIdx = 1)}
+            onclick={() => void runAskAi(query.trim())}
+          >
+            <span class="app-badge" style="background:rgba(203,166,247,0.2);color:#cba6f7;">✨</span>
+            <div class="app-meta">
+              <div class="app-name">{lang === "id" ? "Tanya AI" : "Ask AI"} ({aiModel || "Gemini"})</div>
+              <div class="app-sub">"{query.trim()}"</div>
+            </div>
+            {#if selectedIdx === 1}<span class="enter-tag">↵</span>{/if}
+          </button>
+        {/if}
       </div>
     {:else if filtered.length === 0}
       <div class="empty">{lang === "id" ? "Aplikasi tidak ditemukan" : "No matching apps"}</div>

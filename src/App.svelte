@@ -1433,6 +1433,7 @@
           enableTerminal={userSettings.launcher_terminal !== false}
           enableWeb={userSettings.launcher_web !== false}
           enableSnippets={userSettings.launcher_snippets !== false}
+          enableAi={userSettings.ai_enabled === true}
           lang={userSettings.language}
           terminalApp={userSettings.terminal_app}
           aiModel={userSettings.ai_model}
