@@ -99,6 +99,7 @@ export interface ProcessMonitor {
 export interface DesktopApp {
   name: string;
   exec: string;
+  icon: string;
   comment: string;
   keywords: string;
 }
@@ -239,6 +240,7 @@ export interface UserSettings {
   weather_lon: number;
   muted_apps: string[];
   target_monitor: string;
+  terminal_app: string;
   pill_items: PillItemConfig[];
   left_tabs: TabItemConfig<LeftTabId>[];
   right_tabs: TabItemConfig<RightTabId>[];
@@ -269,6 +271,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   weather_lon: 106.8456,
   muted_apps: [],
   target_monitor: "Auto",
+  terminal_app: "kitty",
   pill_items: DEFAULT_PILL_ITEMS.map((item) => ({ ...item })),
   left_tabs: DEFAULT_LEFT_TABS.map((t) => ({ ...t })),
   right_tabs: DEFAULT_RIGHT_TABS.map((t) => ({ ...t })),

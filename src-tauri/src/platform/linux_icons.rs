@@ -106,6 +106,27 @@ fn find_desktop_icon(desktop_entry: &str, app_name: &str) -> Option<String> {
     None
 }
 
+pub fn resolve_icon_by_name(icon_name: &str) -> String {
+    let clean = icon_name.trim();
+    if clean.is_empty() {
+        return String::new();
+    }
+    let key = format!("app:{clean}");
+    let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Ok(guard) = cache.lock() {
+        if let Some(hit) = guard.get(&key) {
+            return hit.clone();
+        }
+    }
+    let result = search_icon_by_name(clean)
+        .and_then(|p| encode_data_uri(&p))
+        .unwrap_or_default();
+    if let Ok(mut guard) = cache.lock() {
+        guard.insert(key, result.clone());
+    }
+    result
+}
+
 pub fn resolve_notif_icon(app_name: &str, app_icon: &str, desktop_entry: &str, image_path: &str) -> String {
     let key = format!("{app_name}|{app_icon}|{desktop_entry}|{image_path}");
     let cache = ICON_CACHE.get_or_init(|| Mutex::new(HashMap::new()));

@@ -401,6 +401,16 @@ pub fn open_local_path(path: &str) -> Result<(), String> {
     }
 }
 
+pub fn resolve_app_icon(icon_name: &str) -> String {
+    #[cfg(target_os = "linux")]
+    return linux_icons::resolve_icon_by_name(icon_name);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = icon_name;
+        String::new()
+    }
+}
+
 pub fn list_app_audio() -> Vec<AppAudioStream> {
     #[cfg(target_os = "linux")]
     return linux_events::list_app_audio();

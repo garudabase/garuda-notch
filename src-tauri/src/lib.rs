@@ -421,7 +421,13 @@ fn log_error(source: String, message: String) {
 }
 
 #[tauri::command]
-fn list_desktop_apps() -> Vec<models::DesktopApp> {
+async fn list_desktop_apps() -> Vec<models::DesktopApp> {
+    tauri::async_runtime::spawn_blocking(list_desktop_apps_sync)
+        .await
+        .unwrap_or_default()
+}
+
+fn list_desktop_apps_sync() -> Vec<models::DesktopApp> {
     let mut dirs = vec![std::path::PathBuf::from("/usr/share/applications")];
     if let Some(home) = std::env::var_os("HOME") {
         dirs.push(std::path::PathBuf::from(&home).join(".local/share/applications"));
@@ -444,6 +450,7 @@ fn list_desktop_apps() -> Vec<models::DesktopApp> {
             let mut app_type = String::new();
             let mut name = String::new();
             let mut exec = String::new();
+            let mut icon_name = String::new();
             let mut comment = String::new();
             let mut keywords = String::new();
             let mut no_display = false;
@@ -463,6 +470,7 @@ fn list_desktop_apps() -> Vec<models::DesktopApp> {
                         "Type" => app_type = v.to_string(),
                         "Name" if name.is_empty() => name = v.to_string(),
                         "Exec" if exec.is_empty() => exec = v.to_string(),
+                        "Icon" if icon_name.is_empty() => icon_name = v.to_string(),
                         "Comment" if comment.is_empty() => comment = v.to_string(),
                         "Keywords" if keywords.is_empty() => keywords = v.to_string(),
                         "NoDisplay" => no_display = v.eq_ignore_ascii_case("true"),
@@ -484,9 +492,11 @@ fn list_desktop_apps() -> Vec<models::DesktopApp> {
                 continue;
             }
             if seen.insert(name.to_lowercase()) {
+                let icon = platform::resolve_app_icon(&icon_name);
                 apps.push(models::DesktopApp {
                     name,
                     exec: cleaned_exec,
+                    icon,
                     comment,
                     keywords,
                 });
@@ -499,7 +509,47 @@ fn list_desktop_apps() -> Vec<models::DesktopApp> {
 }
 
 #[tauri::command]
+async fn list_path_bins() -> Vec<String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        let path_var = std::env::var_os("PATH").unwrap_or_default();
+        for dir in std::env::split_paths(&path_var) {
+            let Ok(entries) = std::fs::read_dir(&dir) else { continue };
+            for entry in entries.flatten() {
+                let p = entry.path();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    let Ok(meta) = std::fs::metadata(&p) else { continue };
+                    if !meta.is_file() || (meta.permissions().mode() & 0o111) == 0 {
+                        continue;
+                    }
+                }
+                if let Some(name) = entry.file_name().to_str() {
+                    if !name.is_empty() && seen.insert(name.to_string()) {
+                        out.push(name.to_string());
+                    }
+                }
+            }
+        }
+        out.sort_unstable();
+        out
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
 fn launch_desktop_app(exec: String) -> Result<(), String> {
+    let niri_ok = Command::new("niri")
+        .args(["msg", "action", "spawn", "--", "sh", "-c", &exec])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false);
+    if niri_ok {
+        return Ok(());
+    }
     Command::new("sh")
         .args(["-c", &format!("{exec} >/dev/null 2>&1 &")])
         .spawn()
@@ -975,6 +1025,7 @@ pub fn run() {
             pick_screen_color,
             launch_tool,
             list_desktop_apps,
+            list_path_bins,
             launch_desktop_app,
             log_error
         ])

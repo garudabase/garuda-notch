@@ -509,7 +509,7 @@
   }
 
   function handleMouseLeave() {
-    if (ctxMenu) return;
+    if (ctxMenu || launcherOpen) return;
     if (enterTimer) clearTimeout(enterTimer);
     if (leaveTimer) clearTimeout(leaveTimer);
     leaveTimer = setTimeout(() => void setExpanded(false), 150);
@@ -1237,10 +1237,20 @@
       {:else if launcherOpen}
         <LauncherPanel
           lang={userSettings.language}
+          terminalApp={userSettings.terminal_app}
           onClose={forceCollapse}
-          onLaunched={(appName) => {
-            forceCollapse();
+          onLaunchExec={async (appName, exec) => {
+            launcherOpen = false;
+            await setExpanded(false);
+            await new Promise((r) => setTimeout(r, 40));
+            await safeInvoke("launch_desktop_app", { exec });
             showBanner(`Opened ${appName}`, 1600, "search", "#89b4fa");
+          }}
+          onCopyResult={async (val) => {
+            const ok = await safeInvoke("copy_clipboard_text", { text: val });
+            if (ok === null) await navigator.clipboard?.writeText(val).catch(() => {});
+            forceCollapse();
+            showBanner(`Copied: ${val}`, 1800, "clip", "#a6e3a1");
           }}
         />
       {:else}

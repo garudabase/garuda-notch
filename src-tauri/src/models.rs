@@ -139,6 +139,7 @@ pub struct PortEntry {
 pub struct DesktopApp {
     pub name: String,
     pub exec: String,
+    pub icon: String,
     pub comment: String,
     pub keywords: String,
 }
@@ -182,6 +183,7 @@ pub struct UserSettings {
     pub weather_lon: f64,
     pub muted_apps: Vec<String>,
     pub target_monitor: String,
+    pub terminal_app: String,
     pub pill_items: Vec<PillItemConfig>,
     pub left_tabs: Vec<TabItemConfig>,
     pub right_tabs: Vec<TabItemConfig>,
@@ -214,6 +216,7 @@ impl Default for UserSettings {
             weather_lon: 106.8456,
             muted_apps: Vec::new(),
             target_monitor: "Auto".to_string(),
+            terminal_app: "kitty".to_string(),
             pill_items: Vec::new(),
             left_tabs: Vec::new(),
             right_tabs: Vec::new(),

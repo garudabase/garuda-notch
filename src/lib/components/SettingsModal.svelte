@@ -640,6 +640,25 @@
             </div>
           {/if}
 
+          <div class="group-label">{settings.language === "id" ? "Terminal Default (Launcher >)" : "Default Terminal (Launcher >)"}</div>
+          <div class="chips">
+            {#each ["kitty", "ghostty", "alacritty", "foot", "wezterm", "konsole", "gnome-terminal"] as term}
+              <button
+                type="button"
+                class="chip"
+                class:term-on={(settings.terminal_app || "kitty") === term}
+                onclick={() => patch({ terminal_app: term })}
+              >{term}</button>
+            {/each}
+          </div>
+          <input
+            class="tz-select"
+            type="text"
+            placeholder="Custom terminal binary (e.g. kitty, foot, ghostty)"
+            value={settings.terminal_app || "kitty"}
+            oninput={(e) => patch({ terminal_app: (e.currentTarget as HTMLInputElement).value.trim() || "kitty" })}
+          />
+
           <div class="group-label">Target Monitor</div>
           <div class="seg-row">
             {#each monitors as m}
@@ -800,6 +819,7 @@
     background: rgba(255, 255, 255, 0.07); color: #eae2d4; font: inherit; font-size: 10px; cursor: pointer;
   }
   .chip.muted { border-color: rgba(243, 139, 168, 0.4); background: rgba(243, 139, 168, 0.16); color: #f38ba8; }
+  .chip.term-on { border-color: rgba(137, 180, 250, 0.45); background: rgba(137, 180, 250, 0.2); color: #89b4fa; font-weight: 700; }
   .path-box { padding: 7px 10px; border-radius: 7px; background: rgba(0, 0, 0, 0.35); color: #9e9689; font-size: 10px; }
   .about-card { padding: 14px; border-radius: 10px; background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08); display: flex; flex-direction: column; gap: 6px; }
   .about-title { font-size: 13px; font-weight: 700; color: #89b4fa; }
