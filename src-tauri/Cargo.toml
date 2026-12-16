@@ -1,6 +1,6 @@
 [package]
 name = "garuda-notch"
-version = "0.1.0"
+version = "1.0.0"
 description = "Cross-platform living notch for Linux, Windows, and macOS"
 authors = ["garudabase"]
 edition = "2021"

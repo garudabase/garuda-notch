@@ -652,7 +652,7 @@
 
         {:else}
           <div class="about-card">
-            <div class="about-title">GarudaNotch v0.1.0</div>
+            <div class="about-title">GarudaNotch v1.0.0</div>
             <div class="about-sub">Cross-platform living notch built with Tauri v2, Rust, and Svelte 5.</div>
             <div class="about-meta">Repository: github.com/garudabase/garuda-notch</div>
           </div>
