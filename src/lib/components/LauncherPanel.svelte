@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
   import {
     safeInvoke,
     type ClipItem,
@@ -40,6 +41,7 @@
     enableSnippets?: boolean;
     lang?: Lang;
     terminalApp?: string;
+    aiModel?: string;
     onModeChange: (next: LauncherMode) => void;
     onClose: () => void;
     onLaunchExec: (name: string, exec: string) => void;
@@ -57,6 +59,7 @@
     enableSnippets = true,
     lang = "en",
     terminalApp = "kitty",
+    aiModel = "gemini-2.5-flash",
     onModeChange,
     onClose,
     onLaunchExec,
@@ -117,6 +120,35 @@
   let newSnipTitle = $state("");
   let newSnipContent = $state("");
   let newSnipTags = $state("");
+  let aiAnswer = $state("");
+  let aiPromptShown = $state("");
+  let aiLoading = $state(false);
+  let aiError = $state("");
+
+  async function runAskAi(promptText: string) {
+    const clean = promptText.trim();
+    if (!clean) return;
+    aiPromptShown = clean;
+    aiAnswer = "";
+    aiError = "";
+    aiLoading = true;
+    try {
+      const res = await invoke<string>("ask_ai", { prompt: clean });
+      aiAnswer = res;
+    } catch (e) {
+      aiError = String(e);
+    } finally {
+      aiLoading = false;
+    }
+  }
+
+  function clearAiView() {
+    aiAnswer = "";
+    aiError = "";
+    aiPromptShown = "";
+    aiLoading = false;
+    inputEl?.focus();
+  }
   let clipItems = $state<ClipItem[]>([]);
   let clipLoaded = $state(false);
   let fileItems = $state<FileEntry[]>([]);
@@ -238,6 +270,10 @@
     trOut = "";
     trErr = "";
     trPick = null;
+    aiAnswer = "";
+    aiError = "";
+    aiPromptShown = "";
+    aiLoading = false;
     if (curMode === "clipboard") {
       void safeInvoke<ClipItem[]>("list_clipboard").then((res) => {
         if (res) clipItems = res;
@@ -470,6 +506,20 @@
     }
     return matches;
   });
+  const isAiPrefix = $derived(query.trim().startsWith("?"));
+  const aiPrefixPrompt = $derived(isAiPrefix ? query.trim().slice(1).trim() : "");
+  const hasFallbackChoices = $derived(
+    mode === "apps" &&
+      query.trim().length > 0 &&
+      !isAiPrefix &&
+      unitResult === null &&
+      calcResult === null &&
+      !isActionMode &&
+      !isSnippetMode &&
+      !isShellMode &&
+      !webAction &&
+      filtered.length === 0,
+  );
   const webAction = $derived.by((): { label: string; url: string } | null => {
     if (!enableWeb) return null;
     const q = query.trim();
@@ -557,6 +607,24 @@
         onLaunchExec(webAction.label, `xdg-open '${webAction.url.replace(/'/g, "'\\''")}'`);
         return;
       }
+      if (aiAnswer) {
+        onCopyResult(aiAnswer);
+        return;
+      }
+      if (isAiPrefix) {
+        if (aiPrefixPrompt) void runAskAi(aiPrefixPrompt);
+        return;
+      }
+      if (hasFallbackChoices) {
+        const q = query.trim();
+        if (selectedIdx === 0) {
+          const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+          onLaunchExec(`Google: ${q}`, `xdg-open '${url.replace(/'/g, "'\\''")}'`);
+        } else {
+          void runAskAi(q);
+        }
+        return;
+      }
       const target = filtered[selectedIdx];
       if (target) void launch(target);
       return;
@@ -584,7 +652,9 @@
                 ? filteredSnippets.length
                 : isShellMode
                   ? filteredBins.length
-                  : filtered.length;
+                  : hasFallbackChoices
+                    ? 2
+                    : filtered.length;
     if (len === 0) return;
 
     const atStart = (inputEl?.selectionStart ?? 0) === 0 && (inputEl?.selectionEnd ?? 0) === 0;
@@ -655,8 +725,8 @@
                 ? "Cari file di Projects / Downloads / Docs..."
                 : "Search files in Projects / Downloads / Docs..."
               : lang === "id"
-                ? "Cari app, !aksi, > cmd, ;snip, 32 c to f, 25*4..."
-                : "Search apps, !action, > cmd, ;snip, 32 c to f, 25*4..."}
+                ? "Cari app, ?ai, !aksi, > cmd, ;snip, 25*4..."
+                : "Search apps, ?ai, !action, > cmd, ;snip, 25*4..."}
       bind:value={query}
       onkeydown={handleKeyDown}
     />
@@ -987,6 +1057,43 @@
           {/each}
         </div>
       {/if}
+    {:else if aiLoading || aiAnswer || aiError}
+      <div class="ai-box">
+        <div class="ai-head">
+          <span class="ai-badge">✨ AI · {aiModel || "Gemini"}</span>
+          <div class="ai-acts">
+            {#if aiAnswer}
+              <button type="button" class="snip-add-btn" onclick={() => onCopyResult(aiAnswer)}>
+                ↵ {lang === "id" ? "Salin" : "Copy"}
+              </button>
+            {/if}
+            {#if aiError}
+              <button type="button" class="snip-add-btn" onclick={() => onQuickAction("settings")}>
+                {lang === "id" ? "Buka Settings AI" : "Open AI Settings"}
+              </button>
+            {/if}
+            <button type="button" class="ai-back" onclick={clearAiView}>
+              {lang === "id" ? "Tutup" : "Clear"}
+            </button>
+          </div>
+        </div>
+        <div class="ai-q">{aiPromptShown}</div>
+        {#if aiLoading}
+          <div class="ai-body muted">{lang === "id" ? "AI sedang berpikir..." : "Thinking..."}</div>
+        {:else if aiError}
+          <div class="ai-body err">{aiError}</div>
+        {:else}
+          <div class="ai-body">{aiAnswer}</div>
+        {/if}
+      </div>
+    {:else if isAiPrefix}
+      <button type="button" class="instant-card ai-ask" onclick={() => aiPrefixPrompt && void runAskAi(aiPrefixPrompt)}>
+        <div class="inst-left">
+          <span class="inst-k">✨ {lang === "id" ? "Tanya AI" : "Ask AI"} ({aiModel || "Gemini"})</span>
+          <span class="inst-v">{aiPrefixPrompt || (lang === "id" ? "Ketik pertanyaan Anda..." : "Type your question...")}</span>
+        </div>
+        <span class="inst-tag">↵ Ask</span>
+      </button>
     {:else if webAction}
       <button type="button" class="instant-card web" onclick={() => onLaunchExec(webAction.label, `xdg-open '${webAction.url.replace(/'/g, "'\\''")}'`)}>
         <div class="inst-left">
@@ -995,6 +1102,44 @@
         </div>
         <span class="inst-tag">↵ Open</span>
       </button>
+    {:else if hasFallbackChoices}
+      <div class="fallback-hint">
+        {lang === "id" ? "Aplikasi tidak ditemukan — pilih aksi cepat:" : "No matching app — choose a quick fallback:"}
+      </div>
+      <div class="app-grid" bind:this={gridEl}>
+        <button
+          type="button"
+          class="app-card"
+          class:selected={selectedIdx === 0}
+          onmouseenter={() => (selectedIdx = 0)}
+          onclick={() => {
+            const q = query.trim();
+            const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+            onLaunchExec(`Google: ${q}`, `xdg-open '${url.replace(/'/g, "'\\''")}'`);
+          }}
+        >
+          <span class="app-badge" style="background:rgba(137,180,250,0.2);color:#89b4fa;">G</span>
+          <div class="app-meta">
+            <div class="app-name">{lang === "id" ? "Cari di Google" : "Search Google"}</div>
+            <div class="app-sub">"{query.trim()}"</div>
+          </div>
+          {#if selectedIdx === 0}<span class="enter-tag">↵</span>{/if}
+        </button>
+        <button
+          type="button"
+          class="app-card"
+          class:selected={selectedIdx === 1}
+          onmouseenter={() => (selectedIdx = 1)}
+          onclick={() => void runAskAi(query.trim())}
+        >
+          <span class="app-badge" style="background:rgba(203,166,247,0.2);color:#cba6f7;">✨</span>
+          <div class="app-meta">
+            <div class="app-name">{lang === "id" ? "Tanya AI" : "Ask AI"} ({aiModel || "Gemini"})</div>
+            <div class="app-sub">"{query.trim()}"</div>
+          </div>
+          {#if selectedIdx === 1}<span class="enter-tag">↵</span>{/if}
+        </button>
+      </div>
     {:else if filtered.length === 0}
       <div class="empty">{lang === "id" ? "Aplikasi tidak ditemukan" : "No matching apps"}</div>
     {:else}
@@ -1206,4 +1351,25 @@
     color: #7a7368; font-size: 13px; line-height: 1; cursor: pointer; flex-shrink: 0;
   }
   .snip-del-btn:hover { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
+  .fallback-hint { font-size: 9.5px; color: #9e9689; font-weight: 600; margin-bottom: 6px; padding: 0 2px; }
+  .instant-card.ai-ask { background: rgba(203, 166, 247, 0.14); border-color: rgba(203, 166, 247, 0.4); }
+  .ai-box {
+    display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 11px;
+    background: rgba(203, 166, 247, 0.1); border: 1px solid rgba(203, 166, 247, 0.34);
+  }
+  .ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ai-badge { font-size: 9.5px; font-weight: 700; color: #cba6f7; }
+  .ai-acts { display: inline-flex; align-items: center; gap: 5px; }
+  .ai-back {
+    border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.06);
+    color: #9e9689; border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 9.5px; font-weight: 700; cursor: pointer;
+  }
+  .ai-back:hover { color: #eae2d4; background: rgba(255, 255, 255, 0.14); }
+  .ai-q { font-size: 10px; color: #9e9689; font-style: italic; }
+  .ai-body {
+    font-size: 11.5px; color: #ffffff; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+    user-select: text;
+  }
+  .ai-body.muted { color: #9e9689; }
+  .ai-body.err { color: #f38ba8; }
 </style>

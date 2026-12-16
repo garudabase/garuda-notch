@@ -284,6 +284,10 @@ export interface UserSettings {
   launcher_terminal: boolean;
   launcher_web: boolean;
   launcher_snippets: boolean;
+  ai_provider: "gemini" | "openai";
+  ai_api_key: string;
+  ai_base_url: string;
+  ai_model: string;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -323,6 +327,10 @@ export const DEFAULT_SETTINGS: UserSettings = {
   launcher_terminal: true,
   launcher_web: true,
   launcher_snippets: true,
+  ai_provider: "gemini",
+  ai_api_key: "",
+  ai_base_url: "https://api.openai.com/v1",
+  ai_model: "gemini-2.5-flash",
 };
 
 export interface NotifPayload {

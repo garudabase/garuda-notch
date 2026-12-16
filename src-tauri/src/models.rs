@@ -219,6 +219,10 @@ pub struct UserSettings {
     pub launcher_terminal: bool,
     pub launcher_web: bool,
     pub launcher_snippets: bool,
+    pub ai_provider: String,
+    pub ai_api_key: String,
+    pub ai_base_url: String,
+    pub ai_model: String,
 }
 
 impl Default for UserSettings {
@@ -260,6 +264,10 @@ impl Default for UserSettings {
             launcher_terminal: true,
             launcher_web: true,
             launcher_snippets: true,
+            ai_provider: "gemini".to_string(),
+            ai_api_key: String::new(),
+            ai_base_url: "https://api.openai.com/v1".to_string(),
+            ai_model: "gemini-2.5-flash".to_string(),
         }
     }
 }

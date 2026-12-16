@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
   import {
     DEFAULT_LAUNCHER_MODES,
     DEFAULT_LEFT_TABS,
@@ -35,11 +36,12 @@
 
   let { settings, standalone = false, onUpdate, onClose }: Props = $props();
 
-  type TabId = "appearance" | "notch" | "launcher" | "behavior" | "notifications" | "system" | "about";
+  type TabId = "appearance" | "notch" | "launcher" | "ai" | "behavior" | "notifications" | "system" | "about";
   const TABS: { id: TabId; labelKey: I18nKey; icon: IconName }[] = [
     { id: "appearance", labelKey: "settings.tab.appearance", icon: "palette" },
     { id: "notch", labelKey: "settings.tab.notch", icon: "sliders" },
     { id: "launcher", labelKey: "settings.tab.launcher", icon: "search" },
+    { id: "ai", labelKey: "settings.tab.ai", icon: "cloud" },
     { id: "behavior", labelKey: "settings.tab.behavior", icon: "actions" },
     { id: "notifications", labelKey: "settings.tab.notifications", icon: "bell" },
     { id: "system", labelKey: "settings.tab.system", icon: "cpu" },
@@ -266,6 +268,30 @@
 
   const ACCENT_SWATCHES = ["#89b4fa", "#cba6f7", "#a6e3a1", "#fab387", "#f38ba8", "#94e2d5", "#f9e2af", "#f59e0b"];
   let sysTheme = $state<SystemThemePalette>({ source: "Default", primary: "#89b4fa", secondary: "#cba6f7", surface: "#111217" });
+  let showAiKey = $state(false);
+  let aiTesting = $state(false);
+  let aiTestMsg = $state("");
+
+  const OPENAI_PRESETS = [
+    { label: "OpenAI", url: "https://api.openai.com/v1", model: "gpt-4o-mini" },
+    { label: "OpenRouter", url: "https://openrouter.ai/api/v1", model: "google/gemini-2.5-flash" },
+    { label: "Groq", url: "https://api.groq.com/openai/v1", model: "llama-3.3-70b-versatile" },
+    { label: "DeepSeek", url: "https://api.deepseek.com/v1", model: "deepseek-chat" },
+    { label: "Ollama", url: "http://localhost:11434/v1", model: "llama3.2" },
+  ];
+
+  async function testAiConnection() {
+    aiTesting = true;
+    aiTestMsg = "";
+    try {
+      const res = await invoke<string>("ask_ai", { prompt: "Reply with OK in 2 words." });
+      aiTestMsg = `✓ ${res.slice(0, 80)}`;
+    } catch (e) {
+      aiTestMsg = `✗ ${String(e)}`;
+    } finally {
+      aiTesting = false;
+    }
+  }
 
   async function refreshSystemTheme() {
     const res = await safeInvoke<SystemThemePalette>("get_system_theme");
@@ -678,6 +704,91 @@
             <span>{settings.language === "id" ? "Snippets / Command Vault (;docker, ;git, ...)" : "Snippets / Command Vault (;docker, ;git, ...)"}</span>
             <input type="checkbox" checked={settings.launcher_snippets !== false} onchange={(e) => patch({ launcher_snippets: e.currentTarget.checked })} />
           </label>
+
+        {:else if activeTab === "ai"}
+          <div class="group-label">{settings.language === "id" ? "Provider AI" : "AI Provider"}</div>
+          <div class="seg-track">
+            <button
+              type="button"
+              class:selected={(settings.ai_provider || "gemini") === "gemini"}
+              onclick={() => patch({ ai_provider: "gemini", ai_model: settings.ai_model?.startsWith("gemini") ? settings.ai_model : "gemini-2.5-flash" })}
+            >Gemini API</button>
+            <button
+              type="button"
+              class:selected={settings.ai_provider === "openai"}
+              onclick={() => patch({ ai_provider: "openai", ai_model: !settings.ai_model || settings.ai_model.startsWith("gemini") ? "gpt-4o-mini" : settings.ai_model })}
+            >OpenAI Compatible</button>
+          </div>
+
+          {#if settings.ai_provider === "openai"}
+            <div class="group-label">{settings.language === "id" ? "Preset Endpoint" : "Quick Endpoint Presets"}</div>
+            <div class="chips">
+              {#each OPENAI_PRESETS as p (p.label)}
+                <button
+                  type="button"
+                  class="chip"
+                  class:term-on={settings.ai_base_url === p.url}
+                  onclick={() => patch({ ai_base_url: p.url, ai_model: p.model })}
+                >{p.label}</button>
+              {/each}
+            </div>
+
+            <div class="group-label">Base URL</div>
+            <div class="mute-add">
+              <input
+                type="text"
+                placeholder="https://api.openai.com/v1"
+                value={settings.ai_base_url || "https://api.openai.com/v1"}
+                onchange={(e) => patch({ ai_base_url: e.currentTarget.value.trim() })}
+              />
+            </div>
+          {/if}
+
+          <div class="group-label">API Key {settings.ai_provider === "openai" ? "(opsional untuk Ollama lokal)" : ""}</div>
+          <div class="mute-add">
+            <input
+              type={showAiKey ? "text" : "password"}
+              placeholder={settings.ai_provider === "openai" ? "sk-..." : "AIza..."}
+              value={settings.ai_api_key || ""}
+              onchange={(e) => patch({ ai_api_key: e.currentTarget.value.trim() })}
+            />
+            <button type="button" onclick={() => (showAiKey = !showAiKey)}>
+              {showAiKey ? (settings.language === "id" ? "Sembunyi" : "Hide") : (settings.language === "id" ? "Lihat" : "Show")}
+            </button>
+          </div>
+
+          <div class="group-label">Model</div>
+          <div class="mute-add">
+            <input
+              type="text"
+              placeholder={settings.ai_provider === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash"}
+              value={settings.ai_model || "gemini-2.5-flash"}
+              onchange={(e) => patch({ ai_model: e.currentTarget.value.trim() })}
+            />
+            <button type="button" class="gps-btn" disabled={aiTesting} onclick={() => void testAiConnection()}>
+              {aiTesting ? "..." : (settings.language === "id" ? "Tes AI" : "Test AI")}
+            </button>
+          </div>
+          {#if (settings.ai_provider || "gemini") === "gemini"}
+            <div class="chips">
+              {#each ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash"] as m (m)}
+                <button
+                  type="button"
+                  class="chip"
+                  class:term-on={settings.ai_model === m}
+                  onclick={() => patch({ ai_model: m })}
+                >{m}</button>
+              {/each}
+            </div>
+          {/if}
+          {#if aiTestMsg}
+            <div class="path-box" style:color={aiTestMsg.startsWith("✓") ? "#a6e3a1" : "#f38ba8"}>{aiTestMsg}</div>
+          {/if}
+          <div class="hint">
+            {settings.language === "id"
+              ? "Di Super+Space (Apps): ketik ? pertanyaan untuk tanya AI langsung, atau ketik apa saja yang tidak cocok dengan nama app untuk opsi Search Google / Tanya AI."
+              : "In Super+Space (Apps): type ? your question to ask AI directly, or type anything with no matching app to pick Search Google or Ask AI."}
+          </div>
 
         {:else if activeTab === "behavior"}
           <div class="field">

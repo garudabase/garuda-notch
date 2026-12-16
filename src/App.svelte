@@ -1435,6 +1435,7 @@
           enableSnippets={userSettings.launcher_snippets !== false}
           lang={userSettings.language}
           terminalApp={userSettings.terminal_app}
+          aiModel={userSettings.ai_model}
           onModeChange={(next) => (launcherMode = next)}
           onClose={forceCollapse}
           onLaunchExec={async (appName, exec) => {

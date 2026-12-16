@@ -1174,6 +1174,153 @@ fn save_snippets(items: Vec<SnippetItem>) -> Result<(), String> {
     std::fs::write(&p, json).map_err(|e| e.to_string())
 }
 
+#[tauri::command]
+async fn ask_ai(prompt: String) -> Result<String, String> {
+    let q = prompt.trim().to_string();
+    if q.is_empty() {
+        return Err("Prompt is empty".to_string());
+    }
+    let cfg = settings::load_settings();
+    let provider = cfg.ai_provider.trim().to_lowercase();
+    let api_key = cfg.ai_api_key.trim().to_string();
+    let model = if cfg.ai_model.trim().is_empty() {
+        if provider == "gemini" {
+            "gemini-2.5-flash".to_string()
+        } else {
+            "gpt-4o-mini".to_string()
+        }
+    } else {
+        cfg.ai_model.trim().to_string()
+    };
+    let base_url = cfg.ai_base_url.trim().trim_end_matches('/').to_string();
+
+    if provider == "gemini" && api_key.is_empty() {
+        return Err("Gemini API Key belum diatur di Settings → AI".to_string());
+    }
+
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        let (url, body, auth_header) = if provider == "gemini" {
+            let u = format!(
+                "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+            );
+            let b = serde_json::json!({
+                "system_instruction": {
+                    "parts": [{ "text": "You are a concise, helpful desktop spotlight assistant. Reply briefly and clearly in the user's language (plain text, max ~6 lines unless code is needed)." }]
+                },
+                "contents": [{ "parts": [{ "text": q }] }]
+            })
+            .to_string();
+            (u, b, Some(format!("x-goog-api-key: {api_key}")))
+        } else {
+            let endpoint = if base_url.is_empty() {
+                "https://api.openai.com/v1/chat/completions".to_string()
+            } else if base_url.ends_with("/chat/completions") {
+                base_url
+            } else {
+                format!("{base_url}/chat/completions")
+            };
+            let b = serde_json::json!({
+                "model": model,
+                "messages": [
+                    { "role": "system", "content": "You are a concise, helpful desktop spotlight assistant. Reply briefly and clearly in the user's language." },
+                    { "role": "user", "content": q }
+                ]
+            })
+            .to_string();
+            let hdr = if api_key.is_empty() {
+                None
+            } else {
+                Some(format!("Authorization: Bearer {api_key}"))
+            };
+            (endpoint, b, hdr)
+        };
+
+        let mut cmd = Command::new("curl");
+        cmd.args([
+            "-sS",
+            "--max-time",
+            "30",
+            "-X",
+            "POST",
+            "-H",
+            "Content-Type: application/json",
+        ]);
+        if let Some(h) = auth_header {
+            cmd.args(["-H", &h]);
+        }
+        cmd.args(["-d", "@-", &url]);
+        cmd.stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+
+        let mut child = cmd.spawn().map_err(|e| format!("Failed to run curl: {e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            let _ = stdin.write_all(body.as_bytes());
+        }
+        let out = child
+            .wait_with_output()
+            .map_err(|e| format!("Request failed: {e}"))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+            return Err(if err.is_empty() {
+                "Network error".to_string()
+            } else {
+                err
+            });
+        }
+        let raw = String::from_utf8_lossy(&out.stdout);
+        let json: serde_json::Value =
+            serde_json::from_str(&raw).map_err(|_| "Invalid JSON response from AI API".to_string())?;
+
+        if let Some(err_msg) = json
+            .get("error")
+            .and_then(|e| e.get("message").and_then(|m| m.as_str()).or_else(|| e.as_str()))
+        {
+            return Err(err_msg.to_string());
+        }
+
+        if provider == "gemini" {
+            let text = json
+                .get("candidates")
+                .and_then(|c| c.get(0))
+                .and_then(|c| c.get("content"))
+                .and_then(|c| c.get("parts"))
+                .and_then(|p| p.as_array())
+                .map(|parts| {
+                    parts
+                        .iter()
+                        .filter_map(|p| p.get("text").and_then(|t| t.as_str()))
+                        .collect::<Vec<_>>()
+                        .join("")
+                })
+                .unwrap_or_default();
+            if text.trim().is_empty() {
+                return Err("Empty response from Gemini".to_string());
+            }
+            Ok(text.trim().to_string())
+        } else {
+            let text = json
+                .get("choices")
+                .and_then(|c| c.get(0))
+                .and_then(|c| c.get("message"))
+                .and_then(|m| m.get("content"))
+                .and_then(|t| t.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if text.is_empty() {
+                return Err("Empty response from AI provider".to_string());
+            }
+            Ok(text)
+        }
+    })
+    .await
+    .map_err(|e| format!("AI task error: {e}"))?
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut sys = System::new_all();
@@ -1265,6 +1412,7 @@ pub fn run() {
             get_system_theme,
             list_snippets,
             save_snippets,
+            ask_ai,
             log_error
         ])
         .run(tauri::generate_context!())
