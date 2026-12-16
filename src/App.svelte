@@ -1077,6 +1077,23 @@
           }
         })
       : null;
+    const unlistenLauncherMode = inTauri
+      ? listen<LauncherMode>("notch://launcher-mode", (ev) => {
+          const target = ev.payload;
+          if (hovered && launcherOpen && launcherMode === target) {
+            forceCollapse();
+          } else {
+            if (enterTimer) clearTimeout(enterTimer);
+            if (leaveTimer) clearTimeout(leaveTimer);
+            powerOpen = false;
+            timerOpen = false;
+            launcherMode = target;
+            launcherOpen = true;
+            bannerText = "";
+            void setExpanded(true, true);
+          }
+        })
+      : null;
     let unlistenDrag: Promise<() => void> | null = null;
     if (inTauri) {
       try {
@@ -1158,6 +1175,7 @@
       if (unlistenNotif) void unlistenNotif.then((fn) => fn());
       if (unlistenToggle) void unlistenToggle.then((fn) => fn());
       if (unlistenLauncher) void unlistenLauncher.then((fn) => fn());
+      if (unlistenLauncherMode) void unlistenLauncherMode.then((fn) => fn());
       if (unlistenDrag) void unlistenDrag.then((fn) => fn());
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);

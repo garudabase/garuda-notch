@@ -1009,10 +1009,16 @@ fn start_ipc_listener(app: tauri::AppHandle) {
                 let mut buf = String::new();
                 let _ = conn.read_to_string(&mut buf);
                 let cmd = buf.trim();
-                if cmd == "launcher" {
-                    let _ = app.emit("notch://launcher", ());
-                } else {
-                    let _ = app.emit("notch://toggle", ());
+                match cmd {
+                    "launcher" => {
+                        let _ = app.emit("notch://launcher", ());
+                    }
+                    "clipboard" | "emoji" | "translate" | "files" => {
+                        let _ = app.emit("notch://launcher-mode", cmd);
+                    }
+                    _ => {
+                        let _ = app.emit("notch://toggle", ());
+                    }
                 }
             }
         }
