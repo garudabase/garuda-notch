@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import { safeInvoke, type ClipItem } from "../ipc";
   import AudioMixerPanel from "./AudioMixerPanel.svelte";
   import Icon from "./Icon.svelte";
@@ -64,6 +65,15 @@
     await safeInvoke("clear_clipboard_history");
     clips = [];
   }
+
+  onMount(() => {
+    const onSub = (e: Event) => {
+      const kind = (e as CustomEvent<string>).detail;
+      if (kind === "clip") void openClipView();
+    };
+    window.addEventListener("garuda-notch:open-subview", onSub);
+    return () => window.removeEventListener("garuda-notch:open-subview", onSub);
+  });
 </script>
 
 {#if subView === "main"}

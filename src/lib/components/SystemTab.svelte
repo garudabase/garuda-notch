@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Icon from "./Icon.svelte";
   import AudioMixerPanel from "./AudioMixerPanel.svelte";
   import NetworkPicker from "./NetworkPicker.svelte";
@@ -52,6 +53,19 @@
   let mediaFocus = $state(false);
   let statDetailOpen = $state(false);
   let audioMixerOpen = $state(false);
+
+  onMount(() => {
+    const onSub = (e: Event) => {
+      if ((e as CustomEvent<string>).detail === "mixer") {
+        pickerMode = null;
+        mediaFocus = false;
+        statDetailOpen = false;
+        audioMixerOpen = true;
+      }
+    };
+    window.addEventListener("garuda-notch:open-subview", onSub);
+    return () => window.removeEventListener("garuda-notch:open-subview", onSub);
+  });
 
   const ramPct = $derived(ramText.match(/(\d+%)/)?.[1] ?? "");
   const diskPct = $derived(diskText.match(/(\d+%)/)?.[1] ?? "");

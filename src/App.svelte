@@ -498,8 +498,14 @@
       sysTabId = "tools";
       return;
     }
-    if (action === "clip" || action === "mixer") {
+    if (action === "mixer") {
+      sysTabId = "system";
+      setTimeout(() => window.dispatchEvent(new CustomEvent("garuda-notch:open-subview", { detail: "mixer" })), 30);
+      return;
+    }
+    if (action === "clip") {
       sysTabId = "actions";
+      setTimeout(() => window.dispatchEvent(new CustomEvent("garuda-notch:open-subview", { detail: "clip" })), 30);
       return;
     }
   }

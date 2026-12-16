@@ -2,7 +2,7 @@
   import { onMount } from "svelte";
   import { safeInvoke, type DesktopApp } from "../ipc";
   import { convertUnit } from "../tools";
-  import { EMOJIS } from "../emojis";
+  import { EMOJIS, EMOJI_CATS, type EmojiCat } from "../emojis";
   import { type Lang } from "../i18n";
   import type { IconName } from "../icons/paths";
   import Icon from "./Icon.svelte";
@@ -88,6 +88,7 @@
   let apps = $state<DesktopApp[]>(SAMPLE_APPS);
   let pathBins = $state<string[]>(SAMPLE_BINS);
   let recentNames = $state<string[]>(loadRecent());
+  let emojiCat = $state<"all" | "recent" | EmojiCat>("all");
   let recentEmojis = $state<string[]>(
     (() => {
       try {
@@ -105,19 +106,78 @@
   let gridEl: HTMLDivElement | undefined = $state();
 
   // Translate state
-  let trDir = $state<"id-en" | "en-id">("id-en");
+  const TR_LANG_KEY = "garuda-notch-tr-langs";
+  const TR_LANGS: Array<{ code: string; label: string }> = [
+    { code: "id", label: "🇮🇩 Indonesian" },
+    { code: "en", label: "🇬🇧 English" },
+    { code: "ja", label: "🇯🇵 Japanese" },
+    { code: "ko", label: "🇰🇷 Korean" },
+    { code: "zh-CN", label: "🇨🇳 Chinese" },
+    { code: "ar", label: "🇸🇦 Arabic" },
+    { code: "es", label: "🇪🇸 Spanish" },
+    { code: "fr", label: "🇫🇷 French" },
+    { code: "de", label: "🇩🇪 German" },
+    { code: "ms", label: "🇲🇾 Malay" },
+    { code: "th", label: "🇹🇭 Thai" },
+    { code: "vi", label: "🇻🇳 Vietnamese" },
+    { code: "nl", label: "🇳🇱 Dutch" },
+    { code: "ru", label: "🇷🇺 Russian" },
+  ];
+
+  function loadTrLangs(): { from: string; to: string } {
+    try {
+      const raw = localStorage.getItem(TR_LANG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { from?: string; to?: string };
+        if (parsed.from && parsed.to) return { from: parsed.from, to: parsed.to };
+      }
+    } catch {}
+    return { from: "auto", to: "en" };
+  }
+
+  const initTr = loadTrLangs();
+  let trFrom = $state(initTr.from);
+  let trTo = $state(initTr.to);
+  let trPick = $state<"from" | "to" | null>(null);
+  let trDetected = $state("");
+
+  function langLabel(code: string): string {
+    if (code === "auto") return trDetected ? `✨ Auto (${trDetected})` : "✨ Auto";
+    return TR_LANGS.find((l) => l.code === code)?.label ?? code.toUpperCase();
+  }
   let trOut = $state("");
   let trLoading = $state(false);
   let trErr = $state("");
   let trTimer: ReturnType<typeof setTimeout> | undefined;
 
+  function saveTrLangs(from: string, to: string) {
+    trFrom = from;
+    trTo = to;
+    try {
+      localStorage.setItem(TR_LANG_KEY, JSON.stringify({ from, to }));
+    } catch {}
+  }
+
+  function swapTrLangs() {
+    const src = trFrom === "auto" ? trDetected || (trTo === "en" ? "id" : "en") : trFrom;
+    if (src === trTo) return;
+    saveTrLangs(trTo, src);
+  }
+
   const filteredEmojis = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    if (!q) {
-      const recMap = new Map(recentEmojis.map((e, i) => [e, i]));
-      return [...EMOJIS].sort((a, b) => (recMap.get(a.e) ?? 999) - (recMap.get(b.e) ?? 999));
+    if (q) {
+      return EMOJIS.filter((item) => item.k.includes(q) || item.e === q);
     }
-    return EMOJIS.filter((item) => item.k.includes(q) || item.e === q);
+    if (emojiCat === "recent") {
+      const map = new Map(EMOJIS.map((item) => [item.e, item]));
+      return recentEmojis.map((e) => map.get(e) ?? { e, c: "smileys" as EmojiCat, k: e });
+    }
+    if (emojiCat !== "all") {
+      return EMOJIS.filter((item) => item.c === emojiCat);
+    }
+    const recMap = new Map(recentEmojis.map((e, i) => [e, i]));
+    return [...EMOJIS].sort((a, b) => (recMap.get(a.e) ?? 999) - (recMap.get(b.e) ?? 999));
   });
 
   $effect(() => {
@@ -132,24 +192,26 @@
   $effect(() => {
     if (mode !== "translate") return;
     const text = query.trim();
-    const dir = trDir;
+    const sl = trFrom;
+    const tl = trTo;
     if (trTimer) clearTimeout(trTimer);
     if (!text) {
       trOut = "";
       trErr = "";
+      trDetected = "";
       trLoading = false;
       return;
     }
     trLoading = true;
     trErr = "";
     trTimer = setTimeout(async () => {
-      const [sl, tl] = dir === "id-en" ? ["id", "en"] : ["en", "id"];
       try {
         const res = await fetch(
-          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`,
+          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${encodeURIComponent(sl)}&tl=${encodeURIComponent(tl)}&dt=t&q=${encodeURIComponent(text)}`,
         );
-        const data = (await res.json()) as Array<Array<[string]>>;
+        const data = (await res.json()) as [Array<[string]>, unknown, string?];
         const joined = Array.isArray(data?.[0]) ? data[0].map((seg) => seg[0]).join("") : "";
+        if (typeof data?.[2] === "string") trDetected = data[2];
         if (joined) {
           trOut = joined;
         } else {
@@ -347,7 +409,7 @@
     if (mode === "translate") {
       if (e.key === "Tab") {
         e.preventDefault();
-        trDir = trDir === "id-en" ? "en-id" : "id-en";
+        swapTrLangs();
       }
       return;
     }
@@ -417,9 +479,9 @@
           ? "Cari emoji (mis. api, ketawa, roket, kopi)..."
           : "Search emoji (e.g. fire, laugh, rocket, coffee)..."
         : mode === "translate"
-          ? trDir === "id-en"
-            ? "Ketik teks Indonesia → English... (Tab untuk balik)"
-            : "Type English text → Indonesia... (Tab to swap)"
+          ? lang === "id"
+            ? "Ketik teks untuk diterjemahkan... (Tab: tukar bahasa)"
+            : "Type text to translate... (Tab: swap languages)"
           : lang === "id"
             ? "Cari app, !aksi, > cmd, 32 c to f, 25*4..."
             : "Search apps, !action, > cmd, 32 c to f, 25*4..."}
@@ -440,6 +502,16 @@
 
   <div class="results" onwheel={(e) => e.stopPropagation()}>
     {#if mode === "emoji"}
+      <div class="emoji-cats">
+        {#each EMOJI_CATS as cat (cat.id)}
+          <button
+            type="button"
+            class="ecat-btn"
+            class:active={emojiCat === cat.id}
+            onclick={() => { emojiCat = cat.id; selectedIdx = 0; inputEl?.focus(); }}
+          >{cat.label}</button>
+        {/each}
+      </div>
       {#if filteredEmojis.length === 0}
         <div class="empty">{lang === "id" ? "Emoji tidak ditemukan" : "No matching emoji"}</div>
       {:else}
@@ -459,18 +531,49 @@
     {:else if mode === "translate"}
       <div class="tr-wrap">
         <div class="tr-bar">
-          <button
-            type="button"
-            class="tr-dir-btn"
-            onclick={() => (trDir = trDir === "id-en" ? "en-id" : "id-en")}
-          >
-            {trDir === "id-en" ? "🇮🇩 Indonesia → 🇬🇧 English" : "🇬🇧 English → 🇮🇩 Indonesia"}
-            <span class="tr-swap">⇄</span>
-          </button>
-          <span class="tr-hint">Tab: {lang === "id" ? "Balik" : "Swap"} · ↵ {lang === "id" ? "Salin" : "Copy"}</span>
+          <div class="tr-selects">
+            <button
+              type="button"
+              class="tr-sel"
+              class:active={trPick === "from"}
+              onclick={() => (trPick = trPick === "from" ? null : "from")}
+            >{langLabel(trFrom)} ▾</button>
+            <button type="button" class="tr-swap-btn" onclick={swapTrLangs} title="Swap languages (Tab)">⇄</button>
+            <button
+              type="button"
+              class="tr-sel"
+              class:active={trPick === "to"}
+              onclick={() => (trPick = trPick === "to" ? null : "to")}
+            >{langLabel(trTo)} ▾</button>
+          </div>
+          <span class="tr-hint">Google Translate · ↵ {lang === "id" ? "Salin" : "Copy"}</span>
         </div>
 
-        {#if !query.trim()}
+        {#if trPick}
+          <div class="lang-grid">
+            {#if trPick === "from"}
+              <button
+                type="button"
+                class="lang-chip"
+                class:selected={trFrom === "auto"}
+                onclick={() => { saveTrLangs("auto", trTo); trPick = null; inputEl?.focus(); }}
+              >✨ Auto</button>
+            {/if}
+            {#each TR_LANGS as l (l.code)}
+              <button
+                type="button"
+                class="lang-chip"
+                class:selected={(trPick === "from" ? trFrom : trTo) === l.code}
+                onclick={() => {
+                  if (trPick === "from") saveTrLangs(l.code, trTo);
+                  else saveTrLangs(trFrom, l.code);
+                  trPick = null;
+                  inputEl?.focus();
+                }}
+              >{l.label}</button>
+            {/each}
+          </div>
+        {:else if !query.trim()}
           <div class="empty">{lang === "id" ? "Mulai ketik kalimat di atas untuk menerjemahkan..." : "Start typing above to translate..."}</div>
         {:else if trLoading}
           <div class="empty">{lang === "id" ? "Menerjemahkan..." : "Translating..."}</div>
@@ -621,6 +724,16 @@
     padding: 3px 6px; border-radius: 5px; cursor: pointer; transition: background 120ms, color 120ms;
   }
   .mode-pills button.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
+  .emoji-cats {
+    display: flex; align-items: center; gap: 3px; margin-bottom: 6px;
+    padding: 2px; border-radius: 8px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .ecat-btn {
+    flex: 1; border: none; background: transparent; color: #9e9689; font: inherit; font-size: 11px; font-weight: 700;
+    padding: 3px 0; border-radius: 6px; cursor: pointer; transition: background 110ms, color 110ms;
+  }
+  .ecat-btn:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; }
+  .ecat-btn.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
   .emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
   .emoji-btn {
     height: 44px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.08);
@@ -632,13 +745,30 @@
   }
   .tr-wrap { display: flex; flex-direction: column; gap: 8px; height: 100%; }
   .tr-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .tr-dir-btn {
-    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 8px;
-    background: rgba(137, 180, 250, 0.14); border: 1px solid rgba(137, 180, 250, 0.32);
-    color: #eae2d4; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer;
+  .tr-selects { display: inline-flex; align-items: center; gap: 5px; }
+  .tr-sel {
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 7px; padding: 4px 8px; color: #eae2d4; font: inherit; font-size: 10px; font-weight: 700;
+    outline: none; cursor: pointer; transition: background 120ms, border-color 120ms;
   }
-  .tr-dir-btn:hover { background: rgba(137, 180, 250, 0.24); }
-  .tr-swap { color: #89b4fa; }
+  .tr-sel:hover, .tr-sel.active { background: rgba(137, 180, 250, 0.18); border-color: rgba(137, 180, 250, 0.45); color: #89b4fa; }
+  .lang-grid {
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px;
+  }
+  .lang-chip {
+    background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px; padding: 6px 7px; color: #eae2d4; font: inherit; font-size: 10px; font-weight: 600;
+    text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    transition: background 110ms, border-color 110ms;
+  }
+  .lang-chip:hover { background: rgba(255, 255, 255, 0.14); }
+  .lang-chip.selected { background: rgba(137, 180, 250, 0.2); border-color: rgba(137, 180, 250, 0.48); color: #89b4fa; font-weight: 700; }
+  .tr-swap-btn {
+    width: 24px; height: 24px; border-radius: 7px; border: 1px solid rgba(137, 180, 250, 0.32);
+    background: rgba(137, 180, 250, 0.14); color: #89b4fa; font: inherit; font-size: 11px; font-weight: 700;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+  }
+  .tr-swap-btn:hover { background: rgba(137, 180, 250, 0.25); }
   .tr-hint { font-size: 9px; color: #7a7368; font-weight: 600; }
   .tr-card {
     flex: 1; width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
