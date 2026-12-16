@@ -77,6 +77,19 @@ pub struct AppAudioStream {
 }
 
 #[derive(Serialize, Clone)]
+pub struct AudioDevice {
+    pub name: String,
+    pub description: String,
+    pub is_default: bool,
+}
+
+#[derive(Serialize, Clone)]
+pub struct AudioDevices {
+    pub outputs: Vec<AudioDevice>,
+    pub inputs: Vec<AudioDevice>,
+}
+
+#[derive(Serialize, Clone)]
 pub struct ProcInfo {
     pub pid: u32,
     pub name: String,

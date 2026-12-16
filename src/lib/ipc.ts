@@ -67,6 +67,17 @@ export interface AppAudioStream {
   muted: boolean;
 }
 
+export interface AudioDevice {
+  name: string;
+  description: string;
+  is_default: boolean;
+}
+
+export interface AudioDevices {
+  outputs: AudioDevice[];
+  inputs: AudioDevice[];
+}
+
 export interface ProcInfo {
   pid: number;
   name: string;

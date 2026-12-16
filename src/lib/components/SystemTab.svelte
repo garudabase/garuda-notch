@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import AudioMixerPanel from "./AudioMixerPanel.svelte";
   import NetworkPicker from "./NetworkPicker.svelte";
   import Slider from "./Slider.svelte";
   import StatsDetail from "./StatsDetail.svelte";
@@ -50,6 +51,7 @@
   let pickerMode = $state<"wifi" | "bt" | null>(null);
   let mediaFocus = $state(false);
   let statDetailOpen = $state(false);
+  let audioMixerOpen = $state(false);
 
   const ramPct = $derived(ramText.match(/(\d+%)/)?.[1] ?? "");
   const diskPct = $derived(diskText.match(/(\d+%)/)?.[1] ?? "");
@@ -163,6 +165,8 @@
     {lang}
     onClose={() => (statDetailOpen = false)}
   />
+{:else if audioMixerOpen}
+  <AudioMixerPanel {lang} onBack={() => (audioMixerOpen = false)} />
 {:else}
 <div class="sys-wrap">
   <div class="grid-3">
@@ -185,7 +189,9 @@
 
     <div class="card av-card">
       <div class="v-col">
-        <span class="v-pct">{volume}%</span>
+        <button type="button" class="v-pct-btn" onclick={() => (audioMixerOpen = true)} title={tr("act.mixerTitle")}>
+          {volume}%
+        </button>
         <div class="v-track">
           <Slider
             vertical={true}
@@ -334,6 +340,13 @@
   }
   .v-col { display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 5px; height: 100%; min-height: 0; }
   .v-pct { font-size: 9px; font-weight: 700; color: #9e9689; line-height: 1; }
+  .v-pct-btn {
+    background: rgba(203, 166, 247, 0.14); border: 1px solid rgba(203, 166, 247, 0.28);
+    border-radius: 999px; padding: 1px 5px; color: #cba6f7;
+    font: inherit; font-size: 8.5px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.2;
+    cursor: pointer; transition: background 120ms;
+  }
+  .v-pct-btn:hover { background: rgba(203, 166, 247, 0.28); }
   .v-track { flex: 1; min-height: 44px; display: flex; align-items: stretch; justify-content: center; }
   .v-ico { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
   .title.good { color: #a6e3a1; }

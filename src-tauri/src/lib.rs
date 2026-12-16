@@ -139,6 +139,84 @@ fn set_app_volume(id: String, volume: u32) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_audio_devices() -> models::AudioDevices {
+    let def_sink = Command::new("pactl")
+        .arg("get-default-sink")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+    let def_source = Command::new("pactl")
+        .arg("get-default-source")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+        .unwrap_or_default();
+
+    let parse_list = |kind: &str, def_name: &str, skip_monitor: bool| -> Vec<models::AudioDevice> {
+        let Ok(out) = Command::new("pactl").args(["-f", "json", "list", kind]).output() else {
+            return Vec::new();
+        };
+        let Ok(arr) = serde_json::from_slice::<Vec<serde_json::Value>>(&out.stdout) else {
+            return Vec::new();
+        };
+        arr.into_iter()
+            .filter_map(|v| {
+                let name = v.get("name")?.as_str()?.to_string();
+                if skip_monitor && (name.ends_with(".monitor") || v.get("monitor_source").is_some()) {
+                    return None;
+                }
+                let description = v
+                    .get("description")
+                    .and_then(|d| d.as_str())
+                    .unwrap_or(&name)
+                    .to_string();
+                Some(models::AudioDevice {
+                    is_default: name == def_name,
+                    name,
+                    description,
+                })
+            })
+            .collect()
+    };
+
+    models::AudioDevices {
+        outputs: parse_list("sinks", &def_sink, false),
+        inputs: parse_list("sources", &def_source, true),
+    }
+}
+
+#[tauri::command]
+fn set_audio_output(name: String) -> Result<(), String> {
+    let status = Command::new("pactl")
+        .args(["set-default-sink", &name])
+        .status()
+        .map_err(|e| format!("pactl failed: {e}"))?;
+    if !status.success() {
+        return Err("Failed to set default output".to_string());
+    }
+    if let Ok(out) = Command::new("pactl").args(["list", "short", "sink-inputs"]).output() {
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            if let Some(id) = line.split_whitespace().next() {
+                let _ = Command::new("pactl").args(["move-sink-input", id, &name]).status();
+            }
+        }
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn set_audio_input(name: String) -> Result<(), String> {
+    let status = Command::new("pactl")
+        .args(["set-default-source", &name])
+        .status()
+        .map_err(|e| format!("pactl failed: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err("Failed to set default input".to_string())
+    }
+}
+
+#[tauri::command]
 fn toggle_app_mute(id: String) -> Result<(), String> {
     platform::toggle_app_mute(&id)
 }
@@ -726,6 +804,9 @@ pub fn run() {
             list_app_audio,
             set_app_volume,
             toggle_app_mute,
+            list_audio_devices,
+            set_audio_output,
+            set_audio_input,
             get_process_monitor,
             kill_process,
             get_local_ip,
