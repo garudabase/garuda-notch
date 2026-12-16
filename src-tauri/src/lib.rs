@@ -515,6 +515,44 @@ fn copy_clipboard_path(path: String) -> Result<String, String> {
     platform::copy_file_path(&path)
 }
 
+fn b64_encode(input: &[u8]) -> String {
+    const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity((input.len() + 2) / 3 * 4);
+    for chunk in input.chunks(3) {
+        let b0 = chunk[0] as u32;
+        let b1 = if chunk.len() > 1 { chunk[1] as u32 } else { 0 };
+        let b2 = if chunk.len() > 2 { chunk[2] as u32 } else { 0 };
+        let n = (b0 << 16) | (b1 << 8) | b2;
+        out.push(TABLE[((n >> 18) & 63) as usize] as char);
+        out.push(TABLE[((n >> 12) & 63) as usize] as char);
+        out.push(if chunk.len() > 1 { TABLE[((n >> 6) & 63) as usize] as char } else { '=' });
+        out.push(if chunk.len() > 2 { TABLE[(n & 63) as usize] as char } else { '=' });
+    }
+    out
+}
+
+#[tauri::command]
+fn read_image_data_url(path: String) -> Option<String> {
+    let p = std::path::Path::new(&path);
+    let ext = p.extension()?.to_string_lossy().to_lowercase();
+    let mime = match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "webp" => "image/webp",
+        "gif" => "image/gif",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        _ => return None,
+    };
+    let meta = std::fs::metadata(p).ok()?;
+    if meta.len() > 4 * 1024 * 1024 {
+        return None;
+    }
+    let bytes = std::fs::read(p).ok()?;
+    let b64 = b64_encode(&bytes);
+    Some(format!("data:{mime};base64,{b64}"))
+}
+
 #[tauri::command]
 fn copy_clipboard_image_url(url: String) -> Result<String, String> {
     platform::copy_image_url(&url)
@@ -664,6 +702,7 @@ pub fn run() {
             copy_clipboard_data,
             copy_clipboard_path,
             copy_clipboard_image_url,
+            read_image_data_url,
             list_clipboard,
             activate_clipboard_item,
             clear_clipboard_history,

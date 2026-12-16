@@ -633,9 +633,18 @@
     void safeInvoke("save_shelf", { items: next });
   }
 
-  function stashShelf(kind: ShelfItem["kind"], label: string, payload: string, mime?: string) {
+  function stashShelf(kind: ShelfItem["kind"], label: string, payload: string, mime?: string, thumb?: string) {
     const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-    persistShelf([{ id: Date.now(), kind, label, payload, mime, time: t }, ...shelfItems].slice(0, 12));
+    persistShelf([{ id: Date.now(), kind, label, payload, mime, thumb, time: t }, ...shelfItems].slice(0, 12));
+  }
+
+  function fileToDataUrl(file: File): Promise<string> {
+    return new Promise((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result : "");
+      reader.onerror = () => resolve("");
+      reader.readAsDataURL(file);
+    });
   }
 
   async function handleDrop(e: DragEvent) {
@@ -646,15 +655,35 @@
     const dt = e.dataTransfer;
     const droppedFile = dt?.files?.[0];
     const droppedText = dt?.getData("text/uri-list")?.trim() || dt?.getData("text/plain")?.trim() || "";
+    const droppedHtml = dt?.getData("text/html") || "";
+    const htmlImg = droppedHtml.match(/<img[^>]+src=["']([^"']+)["']/i)?.[1] ?? "";
+    const dataUrlPromise = droppedFile?.type.startsWith("image/") ? fileToDataUrl(droppedFile) : null;
     // Extract DataTransfer payload synchronously before any await
     const label = await copyDroppedData(dt, (progress) => {
       showBanner(progress, 4000, "clip", "#89b4fa");
     });
     if (droppedFile) {
-      stashShelf(droppedFile.type.startsWith("image/") ? "image" : "file", droppedFile.name, droppedFile.name, droppedFile.type);
-    } else if (droppedText) {
-      const isImg = label === "Image Copied!";
-      stashShelf(isImg ? "image" : "text", droppedText.slice(0, 48), droppedText);
+      if (droppedFile.type.startsWith("image/")) {
+        const dataUrl = dataUrlPromise ? await dataUrlPromise : "";
+        stashShelf("image", droppedFile.name, dataUrl || droppedFile.name, droppedFile.type, dataUrl || undefined);
+      } else {
+        stashShelf("file", droppedFile.name, droppedFile.name, droppedFile.type);
+      }
+    } else if (htmlImg || droppedText) {
+      const imgUrl = htmlImg || droppedText;
+      const looksLikeImg =
+        label === "Image Copied!" ||
+        !!htmlImg ||
+        /^data:image\//i.test(imgUrl) ||
+        /\.(png|jpe?g|webp|gif|svg|bmp)(\?.*)?$/i.test(imgUrl);
+      if (looksLikeImg) {
+        const cleanName = imgUrl.startsWith("data:")
+          ? "Image"
+          : decodeURIComponent(imgUrl.split("?")[0].split("/").pop() || "Image").slice(0, 32);
+        stashShelf("image", cleanName, imgUrl, undefined, imgUrl);
+      } else {
+        stashShelf("text", droppedText.slice(0, 48), droppedText);
+      }
     }
     dropCooldownUntil = Date.now() + 900;
     if (label) showBanner(label, 2400, "clip", "#a6e3a1");
@@ -799,7 +828,9 @@
               showBanner("Copying...", 4000, "clip", "#89b4fa");
               const label = await safeInvoke<string>("copy_clipboard_path", { path: firstPath });
               const base = firstPath.split("/").pop() || firstPath;
-              stashShelf(label === "Image Copied!" ? "image" : "file", base, firstPath);
+              const isImg = label === "Image Copied!" || /\.(png|jpe?g|webp|gif|svg|bmp)$/i.test(firstPath);
+              const thumb = isImg ? (await safeInvoke<string | null>("read_image_data_url", { path: firstPath })) ?? undefined : undefined;
+              stashShelf(isImg ? "image" : "file", base, firstPath, undefined, thumb);
               dropCooldownUntil = Date.now() + 900;
               showBanner(label ?? "File Copied!", 2400, "clip", "#a6e3a1");
             }
@@ -1297,7 +1328,17 @@
                           items={shelfItems}
                           onCopyItem={async (item) => {
                             if (inTauri) {
-                              if (item.kind === "file" || (item.kind === "image" && !item.payload.startsWith("data:"))) {
+                              if (item.kind === "image") {
+                                if (item.payload.startsWith("http://") || item.payload.startsWith("https://")) {
+                                  await safeInvoke("copy_clipboard_image_url", { url: item.payload });
+                                } else if (item.payload.startsWith("data:")) {
+                                  const [hdr, b64] = item.payload.split(",", 2);
+                                  const mime = item.mime || hdr.match(/^data:([^;]+)/)?.[1] || "image/png";
+                                  if (b64) await safeInvoke("copy_clipboard_data", { mime, dataB64: b64 });
+                                } else {
+                                  await safeInvoke("copy_clipboard_path", { path: item.payload });
+                                }
+                              } else if (item.kind === "file") {
                                 await safeInvoke("copy_clipboard_path", { path: item.payload });
                               } else {
                                 await safeInvoke("copy_clipboard_text", { text: item.payload });

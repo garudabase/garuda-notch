@@ -249,5 +249,7 @@ pub struct ShelfItem {
     pub label: String,
     pub payload: String,
     pub mime: Option<String>,
+    #[serde(default)]
+    pub thumb: Option<String>,
     pub time: String,
 }

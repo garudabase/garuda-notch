@@ -7,7 +7,21 @@
     label: string;
     payload: string;
     mime?: string;
+    thumb?: string;
     time: string;
+  }
+
+  function previewSrc(item: ShelfItem): string {
+    if (item.thumb) return item.thumb;
+    if (
+      item.kind === "image" &&
+      (item.payload.startsWith("data:image/") ||
+        item.payload.startsWith("http://") ||
+        item.payload.startsWith("https://"))
+    ) {
+      return item.payload;
+    }
+    return "";
   }
 
   interface Props {
@@ -54,8 +68,8 @@
           onkeydown={(e) => e.key === "Enter" && onCopyItem(item)}
         >
           <div class="thumb">
-            {#if item.kind === "image" && item.payload.startsWith("data:image/")}
-              <img src={item.payload} alt="" />
+            {#if previewSrc(item)}
+              <img src={previewSrc(item)} alt="" />
             {:else}
               <Icon name={item.kind === "image" ? "shot" : item.kind === "file" ? "notes" : "clip"} size={14} color="#89b4fa" />
             {/if}
@@ -98,7 +112,7 @@
   .shelf-card:hover { background: rgba(255, 255, 255, 0.14); }
 
   .thumb {
-    width: 28px; height: 28px; border-radius: 6px; overflow: hidden; flex-shrink: 0;
+    width: 34px; height: 34px; border-radius: 7px; overflow: hidden; flex-shrink: 0;
     background: rgba(137, 180, 250, 0.14); display: flex; align-items: center; justify-content: center;
   }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
