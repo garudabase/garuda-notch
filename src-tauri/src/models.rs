@@ -144,6 +144,13 @@ pub struct DesktopApp {
     pub keywords: String,
 }
 
+#[derive(Serialize, Clone)]
+pub struct FileEntry {
+    pub name: String,
+    pub path: String,
+    pub is_dir: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct PillItemConfig {
     pub id: String,
@@ -187,6 +194,11 @@ pub struct UserSettings {
     pub pill_items: Vec<PillItemConfig>,
     pub left_tabs: Vec<TabItemConfig>,
     pub right_tabs: Vec<TabItemConfig>,
+    pub launcher_modes: Vec<TabItemConfig>,
+    pub launcher_calc: bool,
+    pub launcher_actions: bool,
+    pub launcher_terminal: bool,
+    pub launcher_web: bool,
 }
 
 impl Default for UserSettings {
@@ -220,6 +232,11 @@ impl Default for UserSettings {
             pill_items: Vec::new(),
             left_tabs: Vec::new(),
             right_tabs: Vec::new(),
+            launcher_modes: Vec::new(),
+            launcher_calc: true,
+            launcher_actions: true,
+            launcher_terminal: true,
+            launcher_web: true,
         }
     }
 }

@@ -104,6 +104,12 @@ export interface DesktopApp {
   keywords: string;
 }
 
+export interface FileEntry {
+  name: string;
+  path: string;
+  is_dir: boolean;
+}
+
 export type PillItemId =
   | "garuda"
   | "clock"
@@ -162,11 +168,20 @@ export function normalizePillItems(items?: PillItemConfig[]): PillItemConfig[] {
 
 export type LeftTabId = "calendar" | "agenda" | "notes" | "weather";
 export type RightTabId = "system" | "notif" | "actions" | "privacy" | "shelf" | "tools";
+export type LauncherModeId = "apps" | "emoji" | "translate" | "clipboard" | "files";
 
 export interface TabItemConfig<T extends string = string> {
   id: T;
   visible: boolean;
 }
+
+export const DEFAULT_LAUNCHER_MODES: TabItemConfig<LauncherModeId>[] = [
+  { id: "apps", visible: true },
+  { id: "emoji", visible: true },
+  { id: "translate", visible: true },
+  { id: "clipboard", visible: true },
+  { id: "files", visible: true },
+];
 
 export const DEFAULT_LEFT_TABS: TabItemConfig<LeftTabId>[] = [
   { id: "calendar", visible: true },
@@ -215,6 +230,9 @@ export const normalizeLeftTabs = (items?: TabItemConfig<LeftTabId>[]) =>
 export const normalizeRightTabs = (items?: TabItemConfig<RightTabId>[]) =>
   normalizeTabList(DEFAULT_RIGHT_TABS, items);
 
+export const normalizeLauncherModes = (items?: TabItemConfig<LauncherModeId>[]) =>
+  normalizeTabList(DEFAULT_LAUNCHER_MODES, items);
+
 export interface UserSettings {
   language: "en" | "id";
   notch_placement: "docked" | "floating";
@@ -244,6 +262,11 @@ export interface UserSettings {
   pill_items: PillItemConfig[];
   left_tabs: TabItemConfig<LeftTabId>[];
   right_tabs: TabItemConfig<RightTabId>[];
+  launcher_modes: TabItemConfig<LauncherModeId>[];
+  launcher_calc: boolean;
+  launcher_actions: boolean;
+  launcher_terminal: boolean;
+  launcher_web: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -275,6 +298,11 @@ export const DEFAULT_SETTINGS: UserSettings = {
   pill_items: DEFAULT_PILL_ITEMS.map((item) => ({ ...item })),
   left_tabs: DEFAULT_LEFT_TABS.map((t) => ({ ...t })),
   right_tabs: DEFAULT_RIGHT_TABS.map((t) => ({ ...t })),
+  launcher_modes: DEFAULT_LAUNCHER_MODES.map((m) => ({ ...m })),
+  launcher_calc: true,
+  launcher_actions: true,
+  launcher_terminal: true,
+  launcher_web: true,
 };
 
 export interface NotifPayload {

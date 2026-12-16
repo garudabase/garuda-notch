@@ -1,14 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { safeInvoke, type DesktopApp } from "../ipc";
+  import {
+    safeInvoke,
+    type ClipItem,
+    type DesktopApp,
+    type FileEntry,
+    type LauncherModeId,
+  } from "../ipc";
   import { convertUnit } from "../tools";
-  import { EMOJIS, EMOJI_CATS, type EmojiCat } from "../emojis";
+  import { EMOJIS, EMOJI_CATS, emojiLabel, type EmojiCat } from "../emojis";
+  import { TR_LANGS } from "../languages";
   import { type Lang } from "../i18n";
   import type { IconName } from "../icons/paths";
   import Icon from "./Icon.svelte";
   import GarudaLogo from "./GarudaLogo.svelte";
 
-  export type LauncherMode = "apps" | "emoji" | "translate";
+  export type LauncherMode = LauncherModeId;
 
   export type QuickActionId =
     | "lock"
@@ -25,6 +32,11 @@
 
   interface Props {
     mode?: LauncherMode;
+    enabledModes?: LauncherMode[];
+    enableCalc?: boolean;
+    enableActions?: boolean;
+    enableTerminal?: boolean;
+    enableWeb?: boolean;
     lang?: Lang;
     terminalApp?: string;
     onModeChange: (next: LauncherMode) => void;
@@ -36,6 +48,11 @@
 
   let {
     mode = "apps",
+    enabledModes = ["apps", "emoji", "translate", "clipboard", "files"],
+    enableCalc = true,
+    enableActions = true,
+    enableTerminal = true,
+    enableWeb = true,
     lang = "en",
     terminalApp = "kitty",
     onModeChange,
@@ -87,6 +104,11 @@
 
   let apps = $state<DesktopApp[]>(SAMPLE_APPS);
   let pathBins = $state<string[]>(SAMPLE_BINS);
+  let clipItems = $state<ClipItem[]>([]);
+  let clipLoaded = $state(false);
+  let fileItems = $state<FileEntry[]>([]);
+  let filesLoading = $state(false);
+  let filesTimer: ReturnType<typeof setTimeout> | undefined;
   let recentNames = $state<string[]>(loadRecent());
   let emojiCat = $state<"all" | "recent" | EmojiCat>("all");
   let recentEmojis = $state<string[]>(
@@ -107,22 +129,6 @@
 
   // Translate state
   const TR_LANG_KEY = "garuda-notch-tr-langs";
-  const TR_LANGS: Array<{ code: string; label: string }> = [
-    { code: "id", label: "🇮🇩 Indonesian" },
-    { code: "en", label: "🇬🇧 English" },
-    { code: "ja", label: "🇯🇵 Japanese" },
-    { code: "ko", label: "🇰🇷 Korean" },
-    { code: "zh-CN", label: "🇨🇳 Chinese" },
-    { code: "ar", label: "🇸🇦 Arabic" },
-    { code: "es", label: "🇪🇸 Spanish" },
-    { code: "fr", label: "🇫🇷 French" },
-    { code: "de", label: "🇩🇪 German" },
-    { code: "ms", label: "🇲🇾 Malay" },
-    { code: "th", label: "🇹🇭 Thai" },
-    { code: "vi", label: "🇻🇳 Vietnamese" },
-    { code: "nl", label: "🇳🇱 Dutch" },
-    { code: "ru", label: "🇷🇺 Russian" },
-  ];
 
   function loadTrLangs(): { from: string; to: string } {
     try {
@@ -139,7 +145,39 @@
   let trFrom = $state(initTr.from);
   let trTo = $state(initTr.to);
   let trPick = $state<"from" | "to" | null>(null);
+  let langQuery = $state("");
+  let langInputEl: HTMLInputElement | undefined = $state();
   let trDetected = $state("");
+
+  const filteredLangs = $derived.by(() => {
+    const q = langQuery.trim().toLowerCase();
+    if (!q) return TR_LANGS;
+    return TR_LANGS.filter(
+      (l) =>
+        l.label.toLowerCase().includes(q) ||
+        l.code.toLowerCase().includes(q) ||
+        (l.k?.toLowerCase().includes(q) ?? false),
+    );
+  });
+
+  function openLangPicker(side: "from" | "to") {
+    if (trPick === side) {
+      trPick = null;
+      inputEl?.focus();
+      return;
+    }
+    trPick = side;
+    langQuery = "";
+    setTimeout(() => langInputEl?.focus(), 15);
+  }
+
+  function pickTrLang(code: string) {
+    if (trPick === "from") saveTrLangs(code, trTo);
+    else if (trPick === "to") saveTrLangs(trFrom, code);
+    trPick = null;
+    langQuery = "";
+    inputEl?.focus();
+  }
 
   function langLabel(code: string): string {
     if (code === "auto") return trDetected ? `✨ Auto (${trDetected})` : "✨ Auto";
@@ -181,13 +219,62 @@
   });
 
   $effect(() => {
-    void mode;
+    const curMode = mode;
     query = "";
     selectedIdx = 0;
     trOut = "";
     trErr = "";
+    trPick = null;
+    if (curMode === "clipboard") {
+      void safeInvoke<ClipItem[]>("list_clipboard").then((res) => {
+        if (res) clipItems = res;
+        clipLoaded = true;
+      });
+    }
     setTimeout(() => inputEl?.focus(), 15);
   });
+
+  const filteredClips = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return clipItems.slice(0, 16);
+    return clipItems.filter((c) => c.preview.toLowerCase().includes(q)).slice(0, 16);
+  });
+
+  $effect(() => {
+    if (mode !== "files") return;
+    const q = query.trim();
+    if (filesTimer) clearTimeout(filesTimer);
+    filesLoading = true;
+    filesTimer = setTimeout(async () => {
+      const res = await safeInvoke<FileEntry[]>("search_local_files", { query: q });
+      if (res) {
+        fileItems = res;
+      } else {
+        fileItems = [
+          { name: "garuda-notch", path: "/home/supardi/Projects/garuda-notch", is_dir: true },
+          { name: "dotfiles", path: "/home/supardi/Projects/dotfiles", is_dir: true },
+          { name: "README.md", path: "/home/supardi/Projects/garuda-notch/README.md", is_dir: false },
+        ].filter((f) => !q || f.name.toLowerCase().includes(q.toLowerCase()));
+      }
+      filesLoading = false;
+    }, 180);
+  });
+
+  async function pickClipItem(item: ClipItem) {
+    const ok = await safeInvoke("activate_clipboard_item", { id: item.id });
+    if (ok === null && !item.is_binary) {
+      await navigator.clipboard?.writeText(item.preview).catch(() => {});
+    }
+    onCopyResult(item.is_binary ? "Image" : item.preview.slice(0, 32));
+  }
+
+  function openFileEntry(item: FileEntry) {
+    onLaunchExec(item.name, `xdg-open '${item.path.replace(/'/g, "'\\''")}'`);
+  }
+
+  function shortPath(p: string): string {
+    return p.replace(/^\/home\/[^/]+/, "~");
+  }
 
   $effect(() => {
     if (mode !== "translate") return;
@@ -299,9 +386,9 @@
     return null;
   }
 
-  const calcResult = $derived(evalMath(query));
-  const unitResult = $derived(convertUnit(query));
-  const isActionMode = $derived(query.trim().startsWith("!"));
+  const calcResult = $derived(enableCalc ? evalMath(query) : null);
+  const unitResult = $derived(enableCalc ? convertUnit(query) : null);
+  const isActionMode = $derived(enableActions && query.trim().startsWith("!"));
   const filteredActions = $derived.by(() => {
     if (!isActionMode) return [];
     const q = query.trim().slice(1).trim().toLowerCase();
@@ -310,7 +397,7 @@
       (a) => a.id.includes(q) || a.label.toLowerCase().includes(q) || a.cmd.includes(q),
     );
   });
-  const isShellMode = $derived(query.trim().startsWith(">"));
+  const isShellMode = $derived(enableTerminal && query.trim().startsWith(">"));
   const shellCmd = $derived(isShellMode ? query.trim().slice(1).trim() : "");
   const filteredBins = $derived.by((): string[] => {
     if (!isShellMode) return [];
@@ -331,6 +418,7 @@
     return matches;
   });
   const webAction = $derived.by((): { label: string; url: string } | null => {
+    if (!enableWeb) return null;
     const q = query.trim();
     if (/^https?:\/\/\S+$/i.test(q)) return { label: q, url: q };
     if (/^g\s+.+/i.test(q)) {
@@ -379,6 +467,16 @@
         if (chosen) pickEmoji(chosen.e);
         return;
       }
+      if (mode === "clipboard") {
+        const chosen = filteredClips[selectedIdx];
+        if (chosen) void pickClipItem(chosen);
+        return;
+      }
+      if (mode === "files") {
+        const chosen = fileItems[selectedIdx];
+        if (chosen) openFileEntry(chosen);
+        return;
+      }
       if (unitResult !== null) {
         onCopyResult(unitResult.result);
         return;
@@ -414,15 +512,19 @@
       return;
     }
 
-    const cols = mode === "emoji" ? 8 : 2;
+    const cols = mode === "emoji" ? 6 : 2;
     const len =
       mode === "emoji"
         ? filteredEmojis.length
-        : isActionMode
-          ? filteredActions.length
-          : isShellMode
-            ? filteredBins.length
-            : filtered.length;
+        : mode === "clipboard"
+          ? filteredClips.length
+          : mode === "files"
+            ? fileItems.length
+            : isActionMode
+              ? filteredActions.length
+              : isShellMode
+                ? filteredBins.length
+                : filtered.length;
     if (len === 0) return;
 
     const atStart = (inputEl?.selectionStart ?? 0) === 0 && (inputEl?.selectionEnd ?? 0) === 0;
@@ -482,18 +584,34 @@
           ? lang === "id"
             ? "Ketik teks untuk diterjemahkan... (Tab: tukar bahasa)"
             : "Type text to translate... (Tab: swap languages)"
-          : lang === "id"
-            ? "Cari app, !aksi, > cmd, 32 c to f, 25*4..."
-            : "Search apps, !action, > cmd, 32 c to f, 25*4..."}
+          : mode === "clipboard"
+            ? lang === "id"
+              ? "Cari riwayat clipboard..."
+              : "Search clipboard history..."
+            : mode === "files"
+              ? lang === "id"
+                ? "Cari file di Projects / Downloads / Docs..."
+                : "Search files in Projects / Downloads / Docs..."
+              : lang === "id"
+                ? "Cari app, !aksi, > cmd, 32 c to f, 25*4..."
+                : "Search apps, !action, > cmd, 32 c to f, 25*4..."}
       bind:value={query}
       onkeydown={handleKeyDown}
     />
     <div class="mode-pills">
-      <button type="button" class:active={mode === "apps"} onclick={() => onModeChange("apps")}>Apps</button>
-      <button type="button" class:active={mode === "emoji"} onclick={() => onModeChange("emoji")}>Emoji</button>
-      <button type="button" class:active={mode === "translate"} onclick={() => onModeChange("translate")}>
-        {lang === "id" ? "Terjemah" : "Translate"}
-      </button>
+      {#each enabledModes as m (m)}
+        <button type="button" class:active={mode === m} onclick={() => onModeChange(m)}>
+          {m === "apps"
+            ? "Apps"
+            : m === "emoji"
+              ? "Emoji"
+              : m === "translate"
+                ? lang === "id" ? "Terjemah" : "Translate"
+                : m === "clipboard"
+                  ? "Clip"
+                  : "Files"}
+        </button>
+      {/each}
     </div>
     <button type="button" class="close-btn" onclick={onClose} aria-label="Close launcher">
       <Icon name="close" size={11} />
@@ -524,7 +642,10 @@
               title={item.k}
               onmouseenter={() => (selectedIdx = i)}
               onclick={() => pickEmoji(item.e)}
-            >{item.e}</button>
+            >
+              <span class="emoji-ch">{item.e}</span>
+              <span class="emoji-lbl">{emojiLabel(item)}</span>
+            </button>
           {/each}
         </div>
       {/if}
@@ -536,43 +657,65 @@
               type="button"
               class="tr-sel"
               class:active={trPick === "from"}
-              onclick={() => (trPick = trPick === "from" ? null : "from")}
+              onclick={() => openLangPicker("from")}
             >{langLabel(trFrom)} ▾</button>
             <button type="button" class="tr-swap-btn" onclick={swapTrLangs} title="Swap languages (Tab)">⇄</button>
             <button
               type="button"
               class="tr-sel"
               class:active={trPick === "to"}
-              onclick={() => (trPick = trPick === "to" ? null : "to")}
+              onclick={() => openLangPicker("to")}
             >{langLabel(trTo)} ▾</button>
           </div>
           <span class="tr-hint">Google Translate · ↵ {lang === "id" ? "Salin" : "Copy"}</span>
         </div>
 
         {#if trPick}
+          <div class="lang-search-row">
+            <Icon name="search" size={11} color="#9e9689" />
+            <input
+              bind:this={langInputEl}
+              class="lang-search-in"
+              type="text"
+              placeholder={lang === "id"
+                ? "Cari dari 100+ bahasa (mis. jawa, sunda, rusia, korea, ar)..."
+                : "Search 100+ languages (e.g. javanese, russian, korean, ar)..."}
+              bind:value={langQuery}
+              onkeydown={(e) => {
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  trPick = null;
+                  inputEl?.focus();
+                } else if (e.key === "Enter") {
+                  e.preventDefault();
+                  const first = filteredLangs[0];
+                  if (first) pickTrLang(first.code);
+                }
+              }}
+            />
+          </div>
           <div class="lang-grid">
-            {#if trPick === "from"}
+            {#if trPick === "from" && (!langQuery.trim() || "auto detect".includes(langQuery.trim().toLowerCase()))}
               <button
                 type="button"
                 class="lang-chip"
                 class:selected={trFrom === "auto"}
-                onclick={() => { saveTrLangs("auto", trTo); trPick = null; inputEl?.focus(); }}
+                onclick={() => pickTrLang("auto")}
               >✨ Auto</button>
             {/if}
-            {#each TR_LANGS as l (l.code)}
+            {#each filteredLangs as l (l.code)}
               <button
                 type="button"
                 class="lang-chip"
                 class:selected={(trPick === "from" ? trFrom : trTo) === l.code}
-                onclick={() => {
-                  if (trPick === "from") saveTrLangs(l.code, trTo);
-                  else saveTrLangs(trFrom, l.code);
-                  trPick = null;
-                  inputEl?.focus();
-                }}
+                onclick={() => pickTrLang(l.code)}
               >{l.label}</button>
             {/each}
           </div>
+          {#if filteredLangs.length === 0}
+            <div class="empty">{lang === "id" ? "Bahasa tidak ditemukan" : "No matching language"}</div>
+          {/if}
         {:else if !query.trim()}
           <div class="empty">{lang === "id" ? "Mulai ketik kalimat di atas untuk menerjemahkan..." : "Start typing above to translate..."}</div>
         {:else if trLoading}
@@ -586,6 +729,68 @@
           </button>
         {/if}
       </div>
+    {:else if mode === "clipboard"}
+      {#if !clipLoaded}
+        <div class="empty">{lang === "id" ? "Memuat clipboard..." : "Loading clipboard..."}</div>
+      {:else if filteredClips.length === 0}
+        <div class="empty">{lang === "id" ? "Clipboard kosong" : "Clipboard is empty"}</div>
+      {:else}
+        <div class="app-grid" bind:this={gridEl}>
+          {#each filteredClips as item, i (item.id)}
+            <button
+              type="button"
+              class="app-card"
+              class:selected={i === selectedIdx}
+              onmouseenter={() => (selectedIdx = i)}
+              onclick={() => void pickClipItem(item)}
+            >
+              {#if item.is_binary && item.thumb}
+                <img class="app-icon" src={item.thumb} alt="" />
+              {:else}
+                <span class="app-badge" style="background:rgba(203,166,247,0.18);color:#cba6f7;">
+                  <Icon name={item.is_binary ? "shot" : "clip"} size={13} color="#cba6f7" />
+                </span>
+              {/if}
+              <div class="app-meta">
+                <div class="app-name">{item.preview}</div>
+                <div class="app-sub">{item.is_binary ? "Image" : "Text"}</div>
+              </div>
+              {#if i === selectedIdx}
+                <span class="enter-tag">↵</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
+    {:else if mode === "files"}
+      {#if filesLoading}
+        <div class="empty">{lang === "id" ? "Mencari file..." : "Searching files..."}</div>
+      {:else if fileItems.length === 0}
+        <div class="empty">{lang === "id" ? "File tidak ditemukan" : "No matching files"}</div>
+      {:else}
+        <div class="app-grid" bind:this={gridEl}>
+          {#each fileItems as f, i (f.path)}
+            <button
+              type="button"
+              class="app-card"
+              class:selected={i === selectedIdx}
+              onmouseenter={() => (selectedIdx = i)}
+              onclick={() => openFileEntry(f)}
+            >
+              <span class="app-badge" style={f.is_dir ? "background:rgba(250,179,135,0.18);color:#fab387;" : "background:rgba(137,180,250,0.16);color:#89b4fa;"}>
+                <Icon name={f.is_dir ? "shelf" : "notes"} size={13} color={f.is_dir ? "#fab387" : "#89b4fa"} />
+              </span>
+              <div class="app-meta">
+                <div class="app-name">{f.name}</div>
+                <div class="app-sub">{shortPath(f.path)}</div>
+              </div>
+              {#if i === selectedIdx}
+                <span class="enter-tag">↵</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     {:else if unitResult !== null}
       <button type="button" class="instant-card calc" onclick={() => onCopyResult(unitResult.result)}>
         <div class="inst-left">
@@ -734,16 +939,32 @@
   }
   .ecat-btn:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; }
   .ecat-btn.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
-  .emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+  .emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
   .emoji-btn {
-    height: 44px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.08);
-    background: rgba(255, 255, 255, 0.05); font-size: 20px; cursor: pointer;
-    display: flex; align-items: center; justify-content: center; transition: background 110ms, transform 110ms, border-color 110ms;
+    height: 54px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.05); cursor: pointer; padding: 4px 3px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    transition: background 110ms, transform 110ms, border-color 110ms; min-width: 0;
+  }
+  .emoji-ch { font-size: 20px; line-height: 1.1; }
+  .emoji-lbl {
+    font-size: 8.5px; font-weight: 600; color: #9e9689; width: 100%; text-align: center;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .emoji-btn.selected {
-    background: rgba(137, 180, 250, 0.2); border-color: rgba(137, 180, 250, 0.55); transform: scale(1.06);
+    background: rgba(137, 180, 250, 0.2); border-color: rgba(137, 180, 250, 0.55); transform: scale(1.03);
   }
-  .tr-wrap { display: flex; flex-direction: column; gap: 8px; height: 100%; }
+  .emoji-btn.selected .emoji-lbl { color: #eae2d4; }
+  .tr-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; }
+  .lang-search-row {
+    display: flex; align-items: center; gap: 6px; padding: 5px 8px; border-radius: 8px;
+    background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(137, 180, 250, 0.3);
+  }
+  .lang-search-in {
+    flex: 1; min-width: 0; background: transparent; border: none; outline: none;
+    color: #eae2d4; font: inherit; font-size: 10.5px; font-weight: 600;
+  }
+  .lang-search-in::placeholder { color: #7a7368; }
   .tr-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .tr-selects { display: inline-flex; align-items: center; gap: 5px; }
   .tr-sel {

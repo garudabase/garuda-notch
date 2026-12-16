@@ -3,7 +3,7 @@
   <h1>GarudaNotch</h1>
   <p><strong>A living Dynamic Island / top notch for Linux (Wayland / Niri), Windows, and macOS</strong><br />Built with <strong>Tauri v2 · Rust · Svelte 5</strong></p>
   <p>
-    <a href="https://github.com/garudabase/garuda-notch/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/release-v1.0.0-89b4fa?style=flat-square" alt="Release v1.0.0" /></a>
+    <a href="https://github.com/garudabase/garuda-notch/releases/tag/v1.1.0"><img src="https://img.shields.io/badge/release-v1.1.0-89b4fa?style=flat-square" alt="Release v1.1.0" /></a>
     <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-a6e3a1?style=flat-square" alt="MIT License" /></a>
     <a href="https://github.com/garudabase"><img src="https://img.shields.io/badge/org-GarudaBase-f59e0b?style=flat-square" alt="GarudaBase" /></a>
   </p>
@@ -24,12 +24,27 @@
 ### Weather + Developer Tools
 ![GarudaNotch — Weather & Developer Tools](docs/screenshots/dashboard-tools.png)
 
-### Drag-and-Drop Notch Bar Settings
-![GarudaNotch Settings — Notch Bar](docs/screenshots/settings-notch-bar.png)
+### Spotlight Launcher (`Super+Space`) — Apps & Emoji Picker
+| Apps, Calc, `!` Actions & `>` Terminal | Emoji Picker (340+ Emojis & Flags) |
+| :---: | :---: |
+| ![Spotlight Launcher — Apps](docs/screenshots/launcher-apps.png) | ![Spotlight Launcher — Emoji](docs/screenshots/launcher-emoji.png) |
+
+### Drag-and-Drop Notch Bar & Launcher Settings
+| Notch Bar Customization | Launcher Mode Cycle & Toggles |
+| :---: | :---: |
+| ![GarudaNotch Settings — Notch Bar](docs/screenshots/settings-notch-bar.png) | ![GarudaNotch Settings — Launcher](docs/screenshots/settings-launcher.png) |
 
 ---
 
 ## Features
+
+### Spotlight Launcher (`Super+Space`) & Keyboard Control (`Super+N`)
+- **Multi-Mode Spotlight (`--launcher`):** Press `Super+Space` repeatedly to cycle through customizable modes (Drag-and-Drop reorder & Show/Hide in **Settings → Launcher**):
+  - **Apps:** `.desktop` app search with real XDG icons, Niri focus transfer, instant **Calculator**, **Unit Converter** (`32 c to f`, `10 km to mi`), **`!` Quick Actions** (`!lock`, `!mixer`, `!clip`, `!shot`, etc.), **`>` Terminal Runner** with `$PATH` autocomplete & configurable terminal app, and **Web Search** (`g <query>`).
+  - **Emoji Picker:** 340+ emojis in 10 categories (including **65+ Flags**) with text labels and recent history.
+  - **Translate:** **109 Google Translate languages** with searchable inline picker, Auto-detect, and `Tab` swap.
+  - **Clipboard & Files:** Instant search over `cliphist` history and local files (`Projects`, `Downloads`, `Documents`, `Pictures`).
+- **Keyboard-First Dashboard (`--toggle`):** Press `Super+N` to toggle the notch with automatic Wayland `KEYBOARD_EXCLUSIVE` focus and full `Tab`/arrow navigation.
 
 ### Living Notch & Customization
 - **Docked & Floating Placement:** Switch between a top-edge **Docked** concave notch (with inverted ears) and a **Floating** Dynamic Island pill with drop shadow.
@@ -86,12 +101,17 @@ pnpm tauri build --no-bundle
 install -Dm755 src-tauri/target/release/garuda-notch ~/.local/bin/garuda-notch
 ```
 
-### Autostart on Niri
+### Autostart & Keybindings on Niri
 
-Add the full binary path to `~/.config/niri/config.kdl` (systemd/Niri startup environments often omit `~/.local/bin` from `PATH`):
+Add the full binary path and shortcuts to `~/.config/niri/config.kdl` (systemd/Niri startup environments often omit `~/.local/bin` from `PATH`):
 
 ```kdl
 spawn-at-startup "/home/<your-user>/.local/bin/garuda-notch"
+
+binds {
+    Mod+N { spawn "/home/<your-user>/.local/bin/garuda-notch" "--toggle"; }
+    Mod+Space { spawn "/home/<your-user>/.local/bin/garuda-notch" "--launcher"; }
+}
 ```
 
 ---

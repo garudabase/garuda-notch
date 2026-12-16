@@ -541,6 +541,83 @@ async fn list_path_bins() -> Vec<String> {
 }
 
 #[tauri::command]
+async fn search_local_files(query: String) -> Vec<models::FileEntry> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let Some(home) = std::env::var_os("HOME") else { return Vec::new() };
+        let home_p = std::path::PathBuf::from(home);
+        let roots: Vec<String> = ["Projects", "Downloads", "Documents", "Pictures"]
+            .iter()
+            .map(|d| home_p.join(d))
+            .filter(|p| p.is_dir())
+            .map(|p| p.to_string_lossy().to_string())
+            .collect();
+        if roots.is_empty() {
+            return Vec::new();
+        }
+        let q = query.trim().to_string();
+        let mut cmd = Command::new("fd");
+        cmd.args([
+            "--max-depth",
+            "4",
+            "--max-results",
+            "16",
+            "--exclude",
+            ".git",
+            "--exclude",
+            "node_modules",
+            "--exclude",
+            "target",
+            "--ignore-case",
+        ]);
+        if q.is_empty() {
+            cmd.arg(".");
+        } else {
+            cmd.args(["--fixed-strings", &q]);
+        }
+        for r in &roots {
+            cmd.arg(r);
+        }
+        let out = match cmd.output() {
+            Ok(o) if o.status.success() => o.stdout,
+            _ => {
+                // Fallback to find
+                let mut fcmd = Command::new("find");
+                for r in &roots {
+                    fcmd.arg(r);
+                }
+                fcmd.args(["-maxdepth", "3"]);
+                if !q.is_empty() {
+                    fcmd.args(["-iname", &format!("*{q}*")]);
+                }
+                fcmd.output().map(|o| o.stdout).unwrap_or_default()
+            }
+        };
+        let home_str = home_p.to_string_lossy().to_string();
+        String::from_utf8_lossy(&out)
+            .lines()
+            .filter(|l| !l.is_empty())
+            .take(16)
+            .map(|line| {
+                let p = std::path::Path::new(line);
+                let name = p
+                    .file_name()
+                    .map(|n| n.to_string_lossy().to_string())
+                    .unwrap_or_else(|| line.to_string());
+                let is_dir = p.is_dir();
+                let _ = &home_str;
+                models::FileEntry {
+                    name,
+                    path: line.to_string(),
+                    is_dir,
+                }
+            })
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
+#[tauri::command]
 fn launch_desktop_app(exec: String) -> Result<(), String> {
     let niri_ok = Command::new("niri")
         .args(["msg", "action", "spawn", "--", "sh", "-c", &exec])
@@ -1026,6 +1103,7 @@ pub fn run() {
             launch_tool,
             list_desktop_apps,
             list_path_bins,
+            search_local_files,
             launch_desktop_app,
             log_error
         ])

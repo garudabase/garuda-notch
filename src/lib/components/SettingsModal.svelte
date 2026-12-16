@@ -1,13 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
+    DEFAULT_LAUNCHER_MODES,
     DEFAULT_LEFT_TABS,
     DEFAULT_PILL_ITEMS,
     DEFAULT_RIGHT_TABS,
+    normalizeLauncherModes,
     normalizeLeftTabs,
     normalizePillItems,
     normalizeRightTabs,
     safeInvoke,
+    type LauncherModeId,
     type LeftTabId,
     type PillItemConfig,
     type PillItemId,
@@ -31,10 +34,11 @@
 
   let { settings, standalone = false, onUpdate, onClose }: Props = $props();
 
-  type TabId = "appearance" | "notch" | "behavior" | "notifications" | "system" | "about";
+  type TabId = "appearance" | "notch" | "launcher" | "behavior" | "notifications" | "system" | "about";
   const TABS: { id: TabId; labelKey: I18nKey; icon: IconName }[] = [
     { id: "appearance", labelKey: "settings.tab.appearance", icon: "palette" },
     { id: "notch", labelKey: "settings.tab.notch", icon: "sliders" },
+    { id: "launcher", labelKey: "settings.tab.launcher", icon: "search" },
     { id: "behavior", labelKey: "settings.tab.behavior", icon: "actions" },
     { id: "notifications", labelKey: "settings.tab.notifications", icon: "bell" },
     { id: "system", labelKey: "settings.tab.system", icon: "cpu" },
@@ -77,9 +81,33 @@
     tools: { label: "Tools", icon: "tools", color: "#94e2d5" },
   };
 
+  const LAUNCHER_MODE_META: Record<LauncherModeId, { label: string; icon: IconName; color: string; hint: string }> = {
+    apps: { label: "Apps", icon: "search", color: "#89b4fa", hint: "Desktop apps, calc, !actions, > cmd" },
+    emoji: { label: "Emoji", icon: "palette", color: "#f9e2af", hint: "340+ categorized emojis & flags" },
+    translate: { label: "Translate", icon: "cloud", color: "#94e2d5", hint: "Google Translate (100+ languages)" },
+    clipboard: { label: "Clipboard", icon: "clip", color: "#cba6f7", hint: "Search & paste cliphist history" },
+    files: { label: "Files", icon: "shelf", color: "#fab387", hint: "Quick search Projects/Downloads/Docs" },
+  };
+
   const pillItems = $derived(normalizePillItems(settings.pill_items));
   const leftTabs = $derived(normalizeLeftTabs(settings.left_tabs));
   const rightTabs = $derived(normalizeRightTabs(settings.right_tabs));
+  const launcherModes = $derived(normalizeLauncherModes(settings.launcher_modes));
+
+  function toggleLauncherMode(id: LauncherModeId) {
+    const visibleCount = launcherModes.filter((m) => m.visible).length;
+    const target = launcherModes.find((m) => m.id === id);
+    if (target?.visible && visibleCount <= 1) return;
+    patch({ launcher_modes: launcherModes.map((m) => (m.id === id ? { ...m, visible: !m.visible } : m)) });
+  }
+
+  function reorderLauncherModes(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= launcherModes.length || to >= launcherModes.length) return;
+    const next = [...launcherModes];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    patch({ launcher_modes: next });
+  }
 
   function setPillMode(id: PillItemId, mode: PillMode) {
     patch({ pill_items: pillItems.map((it) => (it.id === id ? { ...it, mode } : it)) });
@@ -533,6 +561,75 @@
               {/each}
             </div>
           {/if}
+
+        {:else if activeTab === "launcher"}
+          <div class="row-between" style="margin-bottom:0;">
+            <span class="group-label" style="margin:0;">
+              {settings.language === "id" ? "Siklus Mode Super+Space (Drag untuk urutkan)" : "Super+Space Mode Cycle (Drag to reorder)"}
+            </span>
+            <button
+              type="button"
+              class="reset-btn"
+              onclick={() => patch({ launcher_modes: DEFAULT_LAUNCHER_MODES.map((m) => ({ ...m })) })}
+            >{tr("notch.reset")}</button>
+          </div>
+          <div class="dnd-list">
+            {#each launcherModes as item, idx (item.id)}
+              {@const meta = LAUNCHER_MODE_META[item.id]}
+              <div
+                class="dnd-row"
+                class:dragging={dragIdx === idx}
+                class:drop-over={overIdx === idx && dragIdx !== null && dragIdx !== idx}
+                draggable="true"
+                role="listitem"
+                ondragstart={(e) => {
+                  dragIdx = idx;
+                  if (e.dataTransfer) {
+                    e.dataTransfer.effectAllowed = "move";
+                    e.dataTransfer.setData("text/plain", item.id);
+                  }
+                }}
+                ondragover={(e) => { e.preventDefault(); overIdx = idx; }}
+                ondragleave={() => { if (overIdx === idx) overIdx = null; }}
+                ondrop={(e) => {
+                  e.preventDefault();
+                  if (dragIdx !== null) reorderLauncherModes(dragIdx, idx);
+                  dragIdx = null;
+                  overIdx = null;
+                }}
+                ondragend={() => { dragIdx = null; overIdx = null; }}
+              >
+                <span class="drag-grip" title="Drag to reorder">⋮⋮</span>
+                <span class="dnd-icon"><Icon name={meta.icon} size={12} color={meta.color} /></span>
+                <div class="dnd-info">
+                  <span class="dnd-name">{meta.label}</span>
+                  <span class="dnd-hint">{meta.hint}</span>
+                </div>
+                <div class="mode-seg">
+                  <button type="button" class:active={item.visible} onclick={() => !item.visible && toggleLauncherMode(item.id)}>{tr("notch.show")}</button>
+                  <button type="button" class:active={!item.visible} class:off={!item.visible} onclick={() => item.visible && toggleLauncherMode(item.id)}>{tr("notch.hide")}</button>
+                </div>
+              </div>
+            {/each}
+          </div>
+
+          <div class="group-label">{settings.language === "id" ? "Fitur Pintar di Mode Apps" : "Apps Mode Smart Features"}</div>
+          <label class="toggle-row">
+            <span>{settings.language === "id" ? "Kalkulator & Konversi Satuan (25*4, 32 c to f)" : "Calculator & Unit Converter (25*4, 32 c to f)"}</span>
+            <input type="checkbox" checked={settings.launcher_calc !== false} onchange={(e) => patch({ launcher_calc: e.currentTarget.checked })} />
+          </label>
+          <label class="toggle-row">
+            <span>{settings.language === "id" ? "Aksi Cepat Sistem (!lock, !shot, !mixer, ...)" : "Quick System Actions (!lock, !shot, !mixer, ...)"}</span>
+            <input type="checkbox" checked={settings.launcher_actions !== false} onchange={(e) => patch({ launcher_actions: e.currentTarget.checked })} />
+          </label>
+          <label class="toggle-row">
+            <span>{settings.language === "id" ? "Terminal Runner (> btop, daftar $PATH bin)" : "Terminal Runner (> btop, $PATH bin list)"}</span>
+            <input type="checkbox" checked={settings.launcher_terminal !== false} onchange={(e) => patch({ launcher_terminal: e.currentTarget.checked })} />
+          </label>
+          <label class="toggle-row">
+            <span>{settings.language === "id" ? "Pencarian Web & URL (g query, https://...)" : "Web Search & URLs (g query, https://...)"}</span>
+            <input type="checkbox" checked={settings.launcher_web !== false} onchange={(e) => patch({ launcher_web: e.currentTarget.checked })} />
+          </label>
 
         {:else if activeTab === "behavior"}
           <div class="field">

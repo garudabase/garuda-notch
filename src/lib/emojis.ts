@@ -1,9 +1,16 @@
-export type EmojiCat = "smileys" | "hands" | "hearts" | "tech" | "food" | "nature" | "objects" | "symbols";
+export type EmojiCat = "smileys" | "hands" | "hearts" | "tech" | "food" | "nature" | "objects" | "symbols" | "flags";
 
 export interface EmojiEntry {
   e: string;
   c: EmojiCat;
   k: string;
+  n?: string;
+}
+
+export function emojiLabel(item: EmojiEntry): string {
+  if (item.n) return item.n;
+  const first = item.k.split(" ")[0] ?? "";
+  return first ? first.charAt(0).toUpperCase() + first.slice(1) : "";
 }
 
 export const EMOJI_CATS: Array<{ id: "all" | "recent" | EmojiCat; label: string }> = [
@@ -17,6 +24,7 @@ export const EMOJI_CATS: Array<{ id: "all" | "recent" | EmojiCat; label: string 
   { id: "nature", label: "🌿" },
   { id: "objects", label: "🎯" },
   { id: "symbols", label: "✨" },
+  { id: "flags", label: "🏁" },
 ];
 
 export const EMOJIS: EmojiEntry[] = [
@@ -274,7 +282,85 @@ export const EMOJIS: EmojiEntry[] = [
   { e: "🟣", c: "symbols", k: "purple circle ungu" },
   { e: "⚫", c: "symbols", k: "black circle hitam" },
   { e: "⚪", c: "symbols", k: "white circle putih" },
-  { e: "🇮🇩", c: "symbols", k: "indonesia flag bendera id" },
-  { e: "🇬🇧", c: "symbols", k: "uk english flag" },
-  { e: "🇯🇵", c: "symbols", k: "japan flag jepang" },
+  { e: "🚗", c: "objects", k: "car mobil drive", n: "Car" },
+  { e: "✈️", c: "objects", k: "airplane plane pesawat terbang", n: "Plane" },
+  { e: "🚲", c: "objects", k: "bicycle bike sepeda", n: "Bike" },
+  { e: "🏠", c: "objects", k: "house home rumah", n: "Home" },
+  { e: "🏢", c: "objects", k: "office building kantor", n: "Office" },
+  { e: "⚽", c: "objects", k: "soccer football bola", n: "Soccer" },
+  { e: "🏀", c: "objects", k: "basketball basket", n: "Basket" },
+  { e: "🏸", c: "objects", k: "badminton bulutangkis", n: "Badminton" },
+  { e: "🎸", c: "objects", k: "guitar gitar musik", n: "Guitar" },
+  { e: "🎨", c: "objects", k: "art palette seni desain", n: "Art" },
+  { e: "💎", c: "objects", k: "gem diamond berlian", n: "Gem" },
+  { e: "👑", c: "objects", k: "crown king raja mahkota", n: "Crown" },
+
+  // Flags
+  { e: "🇮🇩", c: "flags", k: "indonesia flag bendera id merah putih", n: "Indonesia" },
+  { e: "🇲🇾", c: "flags", k: "malaysia flag bendera my", n: "Malaysia" },
+  { e: "🇸🇬", c: "flags", k: "singapore singapura flag bendera sg", n: "Singapore" },
+  { e: "🇹🇭", c: "flags", k: "thailand flag bendera th", n: "Thailand" },
+  { e: "🇻🇳", c: "flags", k: "vietnam flag bendera vn", n: "Vietnam" },
+  { e: "🇵🇭", c: "flags", k: "philippines filipina flag bendera ph", n: "Philippines" },
+  { e: "🇧🇳", c: "flags", k: "brunei flag bendera bn", n: "Brunei" },
+  { e: "🇰🇭", c: "flags", k: "cambodia kamboja flag bendera kh", n: "Cambodia" },
+  { e: "🇱🇦", c: "flags", k: "laos flag bendera la", n: "Laos" },
+  { e: "🇲🇲", c: "flags", k: "myanmar burma flag bendera mm", n: "Myanmar" },
+  { e: "🇹🇱", c: "flags", k: "timor leste flag bendera tl", n: "Timor-Leste" },
+  { e: "🇯🇵", c: "flags", k: "japan jepang flag bendera jp", n: "Japan" },
+  { e: "🇰🇷", c: "flags", k: "south korea selatan flag bendera kr", n: "S. Korea" },
+  { e: "🇨🇳", c: "flags", k: "china cina tiongkok flag bendera cn", n: "China" },
+  { e: "🇹🇼", c: "flags", k: "taiwan flag bendera tw", n: "Taiwan" },
+  { e: "🇭🇰", c: "flags", k: "hong kong flag bendera hk", n: "Hong Kong" },
+  { e: "🇮🇳", c: "flags", k: "india flag bendera in", n: "India" },
+  { e: "🇵🇰", c: "flags", k: "pakistan flag bendera pk", n: "Pakistan" },
+  { e: "🇧🇩", c: "flags", k: "bangladesh flag bendera bd", n: "Bangladesh" },
+  { e: "🇦🇺", c: "flags", k: "australia flag bendera au", n: "Australia" },
+  { e: "🇳🇿", c: "flags", k: "new zealand selandia baru flag bendera nz", n: "New Zealand" },
+  { e: "🇺🇸", c: "flags", k: "usa united states amerika flag bendera us", n: "USA" },
+  { e: "🇬🇧", c: "flags", k: "uk united kingdom inggris england flag bendera gb", n: "UK" },
+  { e: "🇨🇦", c: "flags", k: "canada kanada flag bendera ca", n: "Canada" },
+  { e: "🇩🇪", c: "flags", k: "germany jerman flag bendera de", n: "Germany" },
+  { e: "🇫🇷", c: "flags", k: "france prancis flag bendera fr", n: "France" },
+  { e: "🇮🇹", c: "flags", k: "italy italia flag bendera it", n: "Italy" },
+  { e: "🇪🇸", c: "flags", k: "spain spanyol flag bendera es", n: "Spain" },
+  { e: "🇵🇹", c: "flags", k: "portugal flag bendera pt", n: "Portugal" },
+  { e: "🇳🇱", c: "flags", k: "netherlands belanda holland flag bendera nl", n: "Netherlands" },
+  { e: "🇧🇪", c: "flags", k: "belgium belgia flag bendera be", n: "Belgium" },
+  { e: "🇨🇭", c: "flags", k: "switzerland swiss flag bendera ch", n: "Switzerland" },
+  { e: "🇦🇹", c: "flags", k: "austria flag bendera at", n: "Austria" },
+  { e: "🇸🇪", c: "flags", k: "sweden swedia flag bendera se", n: "Sweden" },
+  { e: "🇳🇴", c: "flags", k: "norway norwegia flag bendera no", n: "Norway" },
+  { e: "🇩🇰", c: "flags", k: "denmark flag bendera dk", n: "Denmark" },
+  { e: "🇫🇮", c: "flags", k: "finland finlandia flag bendera fi", n: "Finland" },
+  { e: "🇵🇱", c: "flags", k: "poland polandia flag bendera pl", n: "Poland" },
+  { e: "🇨🇿", c: "flags", k: "czechia ceko flag bendera cz", n: "Czechia" },
+  { e: "🇬🇷", c: "flags", k: "greece yunani flag bendera gr", n: "Greece" },
+  { e: "🇮🇪", c: "flags", k: "ireland irlandia flag bendera ie", n: "Ireland" },
+  { e: "🇷🇺", c: "flags", k: "russia rusia flag bendera ru", n: "Russia" },
+  { e: "🇺🇦", c: "flags", k: "ukraine ukraina flag bendera ua", n: "Ukraine" },
+  { e: "🇹🇷", c: "flags", k: "turkey turki flag bendera tr", n: "Turkey" },
+  { e: "🇸🇦", c: "flags", k: "saudi arabia arab flag bendera sa", n: "Saudi" },
+  { e: "🇦🇪", c: "flags", k: "uae dubai emirates flag bendera ae", n: "UAE" },
+  { e: "🇶🇦", c: "flags", k: "qatar flag bendera qa", n: "Qatar" },
+  { e: "🇵🇸", c: "flags", k: "palestine palestina flag bendera ps", n: "Palestine" },
+  { e: "🇪🇬", c: "flags", k: "egypt mesir flag bendera eg", n: "Egypt" },
+  { e: "🇲🇦", c: "flags", k: "morocco maroko flag bendera ma", n: "Morocco" },
+  { e: "🇮🇷", c: "flags", k: "iran persia flag bendera ir", n: "Iran" },
+  { e: "🇿🇦", c: "flags", k: "south africa afrika selatan flag bendera za", n: "S. Africa" },
+  { e: "🇳🇬", c: "flags", k: "nigeria flag bendera ng", n: "Nigeria" },
+  { e: "🇰🇪", c: "flags", k: "kenya flag bendera ke", n: "Kenya" },
+  { e: "🇧🇷", c: "flags", k: "brazil brasil flag bendera br", n: "Brazil" },
+  { e: "🇦🇷", c: "flags", k: "argentina flag bendera ar", n: "Argentina" },
+  { e: "🇲🇽", c: "flags", k: "mexico meksiko flag bendera mx", n: "Mexico" },
+  { e: "🇨🇴", c: "flags", k: "colombia kolombia flag bendera co", n: "Colombia" },
+  { e: "🇨🇱", c: "flags", k: "chile cili flag bendera cl", n: "Chile" },
+  { e: "🇵🇪", c: "flags", k: "peru flag bendera pe", n: "Peru" },
+  { e: "🇪🇺", c: "flags", k: "european union eropa flag bendera eu", n: "EU" },
+  { e: "🇺🇳", c: "flags", k: "united nations pbb flag bendera un", n: "UN" },
+  { e: "🏁", c: "flags", k: "checkered racing finish flag bendera", n: "Finish" },
+  { e: "🚩", c: "flags", k: "red flag triangular bendera merah", n: "Red Flag" },
+  { e: "🏴‍☠️", c: "flags", k: "pirate bajak laut flag bendera", n: "Pirate" },
+  { e: "🏳️", c: "flags", k: "white flag bendera putih", n: "White Flag" },
+  { e: "🏴", c: "flags", k: "black flag bendera hitam", n: "Black Flag" },
 ];

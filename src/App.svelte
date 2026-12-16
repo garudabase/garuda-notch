@@ -6,6 +6,7 @@
   import {
     copyDroppedData,
     DEFAULT_SETTINGS,
+    normalizeLauncherModes,
     normalizeLeftTabs,
     normalizePillItems,
     normalizeRightTabs,
@@ -66,6 +67,7 @@
           pill_items: normalizePillItems(parsed.pill_items),
           left_tabs: normalizeLeftTabs(parsed.left_tabs),
           right_tabs: normalizeRightTabs(parsed.right_tabs),
+          launcher_modes: normalizeLauncherModes(parsed.launcher_modes),
         };
       }
     } catch {}
@@ -78,6 +80,12 @@
   const visibleRightTabs = $derived.by(() => {
     const list = normalizeRightTabs(userSettings.right_tabs).filter((t) => t.visible);
     return list.length > 0 ? list : [{ id: "system" as RightTabId, visible: true }];
+  });
+  const enabledLauncherModes = $derived.by(() => {
+    const list = normalizeLauncherModes(userSettings.launcher_modes)
+      .filter((m) => m.visible)
+      .map((m) => m.id);
+    return list.length > 0 ? list : (["apps"] as LauncherMode[]);
   });
   const sysTabIdx = $derived(Math.max(0, visibleRightTabs.findIndex((t) => t.id === sysTabId)));
 
@@ -297,6 +305,7 @@
       pill_items: normalizePillItems(next.pill_items),
       left_tabs: normalizeLeftTabs(next.left_tabs),
       right_tabs: normalizeRightTabs(next.right_tabs),
+      launcher_modes: normalizeLauncherModes(next.launcher_modes),
     };
     userSettings = normalized;
     if (typeof localStorage !== "undefined") {
@@ -846,6 +855,7 @@
           pill_items: normalizePillItems(saved.pill_items),
           left_tabs: normalizeLeftTabs(saved.left_tabs),
           right_tabs: normalizeRightTabs(saved.right_tabs),
+          launcher_modes: normalizeLauncherModes(saved.launcher_modes),
         };
       }
     });
@@ -857,6 +867,7 @@
             pill_items: normalizePillItems(ev.payload.pill_items),
             left_tabs: normalizeLeftTabs(ev.payload.left_tabs),
             right_tabs: normalizeRightTabs(ev.payload.right_tabs),
+            launcher_modes: normalizeLauncherModes(ev.payload.launcher_modes),
           };
         })
       : null;
@@ -975,11 +986,11 @@
       : null;
     const unlistenLauncher = inTauri
       ? listen("notch://launcher", () => {
+          const modes = enabledLauncherModes;
           if (hovered && launcherOpen) {
-            if (launcherMode === "apps") {
-              launcherMode = "emoji";
-            } else if (launcherMode === "emoji") {
-              launcherMode = "translate";
+            const idx = modes.indexOf(launcherMode);
+            if (idx >= 0 && idx + 1 < modes.length) {
+              launcherMode = modes[idx + 1];
             } else {
               forceCollapse();
             }
@@ -988,7 +999,7 @@
             if (leaveTimer) clearTimeout(leaveTimer);
             powerOpen = false;
             timerOpen = false;
-            launcherMode = "apps";
+            launcherMode = modes[0];
             launcherOpen = true;
             bannerText = "";
             void setExpanded(true, true);
@@ -1307,6 +1318,11 @@
       {:else if launcherOpen}
         <LauncherPanel
           mode={launcherMode}
+          enabledModes={enabledLauncherModes}
+          enableCalc={userSettings.launcher_calc !== false}
+          enableActions={userSettings.launcher_actions !== false}
+          enableTerminal={userSettings.launcher_terminal !== false}
+          enableWeb={userSettings.launcher_web !== false}
           lang={userSettings.language}
           terminalApp={userSettings.terminal_app}
           onModeChange={(next) => (launcherMode = next)}
