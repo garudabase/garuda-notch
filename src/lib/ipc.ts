@@ -85,7 +85,120 @@ export interface ProcessMonitor {
   disks: DiskPart[];
 }
 
+export type PillItemId =
+  | "garuda"
+  | "clock"
+  | "cpu"
+  | "ram"
+  | "disk"
+  | "battery"
+  | "privacy"
+  | "media"
+  | "timer"
+  | "dnd"
+  | "caffeine"
+  | "notif";
+
+export type PillMode = "always" | "auto" | "off";
+
+export interface PillItemConfig {
+  id: PillItemId;
+  mode: PillMode;
+}
+
+export const DEFAULT_PILL_ITEMS: PillItemConfig[] = [
+  { id: "garuda", mode: "always" },
+  { id: "clock", mode: "always" },
+  { id: "privacy", mode: "auto" },
+  { id: "media", mode: "auto" },
+  { id: "timer", mode: "auto" },
+  { id: "dnd", mode: "auto" },
+  { id: "caffeine", mode: "auto" },
+  { id: "notif", mode: "auto" },
+  { id: "battery", mode: "auto" },
+  { id: "cpu", mode: "off" },
+  { id: "ram", mode: "off" },
+  { id: "disk", mode: "off" },
+];
+
+export function normalizePillItems(items?: PillItemConfig[]): PillItemConfig[] {
+  if (!Array.isArray(items) || items.length === 0) {
+    return DEFAULT_PILL_ITEMS.map((item) => ({ ...item }));
+  }
+  const seen = new Set<PillItemId>();
+  const validIds = new Set<PillItemId>(DEFAULT_PILL_ITEMS.map((i) => i.id));
+  const out: PillItemConfig[] = [];
+  for (const item of items) {
+    if (item && validIds.has(item.id) && !seen.has(item.id)) {
+      const mode: PillMode = item.mode === "always" || item.mode === "auto" || item.mode === "off" ? item.mode : "auto";
+      out.push({ id: item.id, mode });
+      seen.add(item.id);
+    }
+  }
+  for (const def of DEFAULT_PILL_ITEMS) {
+    if (!seen.has(def.id)) out.push({ ...def });
+  }
+  return out;
+}
+
+export type LeftTabId = "calendar" | "agenda" | "notes" | "weather";
+export type RightTabId = "system" | "notif" | "actions" | "privacy" | "shelf" | "tools";
+
+export interface TabItemConfig<T extends string = string> {
+  id: T;
+  visible: boolean;
+}
+
+export const DEFAULT_LEFT_TABS: TabItemConfig<LeftTabId>[] = [
+  { id: "calendar", visible: true },
+  { id: "agenda", visible: true },
+  { id: "notes", visible: true },
+  { id: "weather", visible: true },
+];
+
+export const DEFAULT_RIGHT_TABS: TabItemConfig<RightTabId>[] = [
+  { id: "system", visible: true },
+  { id: "notif", visible: true },
+  { id: "actions", visible: true },
+  { id: "privacy", visible: true },
+  { id: "shelf", visible: true },
+  { id: "tools", visible: true },
+];
+
+function normalizeTabList<T extends string>(
+  defaults: TabItemConfig<T>[],
+  items?: TabItemConfig<T>[],
+): TabItemConfig<T>[] {
+  if (!Array.isArray(items) || items.length === 0) {
+    return defaults.map((t) => ({ ...t }));
+  }
+  const valid = new Set(defaults.map((d) => d.id));
+  const seen = new Set<T>();
+  const out: TabItemConfig<T>[] = [];
+  for (const item of items) {
+    if (item && valid.has(item.id) && !seen.has(item.id)) {
+      out.push({ id: item.id, visible: item.visible !== false });
+      seen.add(item.id);
+    }
+  }
+  for (const def of defaults) {
+    if (!seen.has(def.id)) out.push({ ...def });
+  }
+  if (!out.some((t) => t.visible) && out.length > 0) {
+    out[0].visible = true;
+  }
+  return out;
+}
+
+export const normalizeLeftTabs = (items?: TabItemConfig<LeftTabId>[]) =>
+  normalizeTabList(DEFAULT_LEFT_TABS, items);
+
+export const normalizeRightTabs = (items?: TabItemConfig<RightTabId>[]) =>
+  normalizeTabList(DEFAULT_RIGHT_TABS, items);
+
 export interface UserSettings {
+  language: "en" | "id";
+  notch_placement: "docked" | "floating";
   notch_style: "black" | "theme";
   dnd: boolean;
   anim_speed: "snappy" | "balanced" | "smooth";
@@ -108,9 +221,14 @@ export interface UserSettings {
   weather_lon: number;
   muted_apps: string[];
   target_monitor: string;
+  pill_items: PillItemConfig[];
+  left_tabs: TabItemConfig<LeftTabId>[];
+  right_tabs: TabItemConfig<RightTabId>[];
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
+  language: "en",
+  notch_placement: "docked",
   notch_style: "black",
   dnd: false,
   anim_speed: "balanced",
@@ -133,6 +251,9 @@ export const DEFAULT_SETTINGS: UserSettings = {
   weather_lon: 106.8456,
   muted_apps: [],
   target_monitor: "Auto",
+  pill_items: DEFAULT_PILL_ITEMS.map((item) => ({ ...item })),
+  left_tabs: DEFAULT_LEFT_TABS.map((t) => ({ ...t })),
+  right_tabs: DEFAULT_RIGHT_TABS.map((t) => ({ ...t })),
 };
 
 export interface NotifPayload {

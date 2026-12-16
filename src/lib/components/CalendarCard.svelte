@@ -1,11 +1,21 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { safeInvoke, type AgendaItem } from "../ipc";
+  import {
+    DEFAULT_LEFT_TABS,
+    normalizeLeftTabs,
+    safeInvoke,
+    type AgendaItem,
+    type LeftTabId,
+    type TabItemConfig,
+  } from "../ipc";
   import Icon from "./Icon.svelte";
   import WeatherTab, { type WeatherData } from "./WeatherTab.svelte";
+  import { t, type Lang } from "../i18n";
 
   interface Props {
     items: AgendaItem[];
+    tabConfig?: TabItemConfig<LeftTabId>[];
+    lang?: Lang;
     weatherEnabled?: boolean;
     weatherCity?: string;
     weatherLat?: number;
@@ -15,6 +25,8 @@
 
   let {
     items,
+    tabConfig = DEFAULT_LEFT_TABS,
+    lang = "en",
     weatherEnabled = true,
     weatherCity = "Jakarta",
     weatherLat = -6.2088,
@@ -134,11 +146,36 @@
     return `${y}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
   }
 
+  const LEFT_TAB_KEY = "garuda-notch-left-tab-id";
+  const visibleTabs = $derived.by(() => {
+    const list = normalizeLeftTabs(tabConfig).filter((t) => t.visible && (t.id !== "weather" || weatherEnabled));
+    return list.length > 0 ? list : [{ id: "calendar" as LeftTabId, visible: true }];
+  });
+
+  function loadLeftTab(): LeftTabId {
+    if (typeof localStorage === "undefined") return "calendar";
+    const raw = localStorage.getItem(LEFT_TAB_KEY) as LeftTabId | null;
+    if (raw === "calendar" || raw === "agenda" || raw === "notes" || raw === "weather") {
+      return raw === "weather" && !weatherEnabled ? "calendar" : raw;
+    }
+    return "calendar";
+  }
+
   const today = new Date();
   let viewYear = $state(today.getFullYear());
   let viewMonth = $state(today.getMonth());
   let selectedDate = $state(fmtDate(today.getFullYear(), today.getMonth(), today.getDate()));
-  let page = $state<0 | 1 | 2 | 3>(0);
+  let pageId = $state<LeftTabId>(loadLeftTab());
+
+  $effect(() => {
+    if (!visibleTabs.some((t) => t.id === pageId)) {
+      pageId = visibleTabs[0].id;
+      return;
+    }
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(LEFT_TAB_KEY, pageId);
+    }
+  });
   let slideDir = $state<"next" | "prev">("next");
   let newTime = $state("09:00");
   let newTitle = $state("");
@@ -258,7 +295,7 @@
 
   function pickDay(cell: DayCell) {
     selectedDate = cell.dateKey;
-    page = 1;
+    if (visibleTabs.some((t) => t.id === "agenda")) pageId = "agenda";
   }
 
   function addItem(e: SubmitEvent) {
@@ -298,8 +335,9 @@
     const now = Date.now();
     if (now - lastSwipe < 220) return;
     lastSwipe = now;
-    const total = weatherEnabled ? 4 : 3;
-    page = ((page + (d > 0 ? 1 : -1) + total) % total) as 0 | 1 | 2 | 3;
+    const total = visibleTabs.length;
+    const cur = Math.max(0, visibleTabs.findIndex((t) => t.id === pageId));
+    pageId = visibleTabs[(cur + (d > 0 ? 1 : -1) + total) % total].id;
   }
 
   function handleWheel(e: WheelEvent) {
@@ -311,34 +349,39 @@
     const dx = e.shiftKey ? e.deltaY : e.deltaX;
     if (dx === 0) return;
     lastSwipe = now;
-    if (page === 1) shiftDay(dx > 0 ? 1 : -1);
-    else if (page === 0 && dx > 0) nextMonth();
-    else if (page === 0) prevMonth();
+    if (pageId === "agenda") shiftDay(dx > 0 ? 1 : -1);
+    else if (pageId === "calendar" && dx > 0) nextMonth();
+    else if (pageId === "calendar") prevMonth();
   }
 </script>
 
-<section class="cal" onwheel={handleWheel} aria-label={page === 0 ? "Calendar" : page === 1 ? "Agenda" : page === 2 ? "Notes" : "Weather"}>
+<section class="cal" onwheel={handleWheel} aria-label={pageId === "calendar" ? "Calendar" : pageId === "agenda" ? "Agenda" : pageId === "notes" ? "Notes" : "Weather"}>
   <nav class="cal-tabs" onwheel={handleTabWheel}>
-    <button class:active={page === 0} onclick={() => (page = 0)} aria-label="Calendar">
-      <Icon name="calendar" size={12} />{#if page === 0}<span>Calendar</span>{/if}
-    </button>
-    <button class:active={page === 1} onclick={() => (page = 1)} aria-label="Agenda">
-      <Icon name="agenda" size={12} />{#if page === 1}<span>Agenda</span>{/if}
-    </button>
-    <button class:active={page === 2} onclick={() => (page = 2)} aria-label="Notes">
-      <Icon name="notes" size={12} />{#if page === 2}<span>Notes</span>{/if}
-    </button>
-    {#if weatherEnabled}
-      <button class:active={page === 3} onclick={() => (page = 3)} aria-label="Weather">
-        <Icon name="cloud" size={12} />{#if page === 3}<span>Weather</span>{:else if weather}<span>{weather.temp}°</span>{/if}
-      </button>
-    {/if}
-    {#if page === 1 && selectedDate !== fmtDate(today.getFullYear(), today.getMonth(), today.getDate())}
+    {#each visibleTabs as tab (tab.id)}
+      {#if tab.id === "calendar"}
+        <button class:active={pageId === "calendar"} onclick={() => (pageId = "calendar")} aria-label="Calendar">
+          <Icon name="calendar" size={12} />{#if pageId === "calendar"}<span>{t(lang, "tab.calendar")}</span>{/if}
+        </button>
+      {:else if tab.id === "agenda"}
+        <button class:active={pageId === "agenda"} onclick={() => (pageId = "agenda")} aria-label="Agenda">
+          <Icon name="agenda" size={12} />{#if pageId === "agenda"}<span>{t(lang, "tab.agenda")}</span>{/if}
+        </button>
+      {:else if tab.id === "notes"}
+        <button class:active={pageId === "notes"} onclick={() => (pageId = "notes")} aria-label="Notes">
+          <Icon name="notes" size={12} />{#if pageId === "notes"}<span>{t(lang, "tab.notes")}</span>{/if}
+        </button>
+      {:else if tab.id === "weather"}
+        <button class:active={pageId === "weather"} onclick={() => (pageId = "weather")} aria-label="Weather">
+          <Icon name="cloud" size={12} />{#if pageId === "weather"}<span>{t(lang, "tab.weather")}</span>{:else if weather}<span>{weather.temp}°</span>{/if}
+        </button>
+      {/if}
+    {/each}
+    {#if pageId === "agenda" && selectedDate !== fmtDate(today.getFullYear(), today.getMonth(), today.getDate())}
       <button class="today-btn" onclick={() => { const t = new Date(); selectedDate = fmtDate(t.getFullYear(), t.getMonth(), t.getDate()); }}>Today</button>
     {/if}
   </nav>
 
-  {#if page === 0}
+  {#if pageId === "calendar"}
     <div class="cal-body">
       <div class="cal-nav">
         <button onclick={prevMonth} aria-label="Previous month">‹</button>
@@ -369,7 +412,7 @@
         {/key}
       </div>
     </div>
-  {:else if page === 1}
+  {:else if pageId === "agenda"}
     <div class="agenda-wrap">
       <div class="cal-nav">
         <button onclick={() => shiftDay(-1)} aria-label="Previous day">‹</button>
@@ -409,7 +452,7 @@
       </div>
       {/key}
     </div>
-  {:else if page === 2}
+  {:else if pageId === "notes"}
     <div class="notes-wrap">
       <textarea
         class="notes-area"
@@ -440,14 +483,22 @@
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px;
   }
-  .cal-tabs { display: flex; align-items: center; gap: 2px; }
-  .cal-tabs button {
-    display: flex; align-items: center; gap: 4px; background: transparent; border: none;
-    color: #9e9689; padding: 4px 6px; border-radius: 999px; cursor: pointer;
-    font: inherit; font-size: 11px; transition: background 140ms, color 140ms, padding 140ms;
+  .cal-tabs {
+    display: flex; align-items: center; gap: 2px;
+    padding: 3px; border-radius: 10px;
+    background: rgba(0, 0, 0, 0.34); border: 1px solid rgba(255, 255, 255, 0.08);
   }
-  .cal-tabs button:hover { background: rgba(255, 255, 255, 0.1); }
-  .cal-tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; padding: 4px 9px; }
+  .cal-tabs button {
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    background: transparent; border: none;
+    color: #9e9689; padding: 4px 6px; border-radius: 7px; cursor: pointer;
+    font: inherit; font-size: 10.5px; transition: background 140ms, color 140ms, padding 140ms, box-shadow 140ms;
+  }
+  .cal-tabs button:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; }
+  .cal-tabs button.active {
+    background: rgba(255, 255, 255, 0.14); color: #eae2d4; font-weight: 700; padding: 4px 8px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
   .cal-tabs button.today-btn { margin-left: auto; padding: 2px 7px; font-size: 9px; color: #89b4fa; background: rgba(137, 180, 250, 0.14); }
 
   .cal-body, .agenda-wrap, .notes-wrap { display: flex; flex-direction: column; gap: 7px; flex: 1; min-height: 0; animation: slideUp 170ms cubic-bezier(0.22, 1, 0.36, 1); }

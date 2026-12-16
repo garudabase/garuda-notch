@@ -192,6 +192,152 @@ fn get_process_monitor(state: State<'_, AppState>) -> Result<models::ProcessMoni
 }
 
 #[tauri::command]
+fn get_local_ip() -> String {
+    if let Ok(out) = Command::new("ip").args(["-4", "route", "get", "1.1.1.1"]).output() {
+        let s = String::from_utf8_lossy(&out.stdout);
+        let tokens: Vec<&str> = s.split_whitespace().collect();
+        if let Some(pos) = tokens.iter().position(|&t| t == "src") {
+            if let Some(ip) = tokens.get(pos + 1) {
+                return (*ip).to_string();
+            }
+        }
+    }
+    if let Ok(out) = Command::new("hostname").arg("-I").output() {
+        if let Some(ip) = String::from_utf8_lossy(&out.stdout).split_whitespace().next() {
+            return ip.to_string();
+        }
+    }
+    "127.0.0.1".to_string()
+}
+
+#[tauri::command]
+fn ping_host() -> Result<u32, String> {
+    let out = Command::new("ping")
+        .args(["-c", "1", "-W", "2", "1.1.1.1"])
+        .output()
+        .map_err(|e| format!("ping failed: {e}"))?;
+    if !out.status.success() {
+        return Err("timeout".to_string());
+    }
+    let s = String::from_utf8_lossy(&out.stdout);
+    if let Some(idx) = s.find("time=") {
+        let rest = &s[idx + 5..];
+        let num_str: String = rest
+            .chars()
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+        if let Ok(ms) = num_str.parse::<f64>() {
+            return Ok(ms.round().max(1.0) as u32);
+        }
+    }
+    Err("parse failed".to_string())
+}
+
+#[tauri::command]
+fn list_open_ports() -> Vec<models::PortEntry> {
+    let out = match Command::new("ss").args(["-tlnpH"]).output() {
+        Ok(o) => o,
+        Err(_) => return Vec::new(),
+    };
+    let s = String::from_utf8_lossy(&out.stdout);
+    let mut seen = std::collections::HashSet::new();
+    let mut list = Vec::new();
+    for line in s.lines() {
+        let cols: Vec<&str> = line.split_whitespace().collect();
+        if cols.len() < 4 {
+            continue;
+        }
+        let local = cols[3];
+        let port: u16 = match local.rsplit(':').next().and_then(|p| p.parse().ok()) {
+            Some(p) if p > 0 => p,
+            _ => continue,
+        };
+        let mut process = "unknown".to_string();
+        let mut pid: u32 = 0;
+        if let Some(u_idx) = line.find("users:((") {
+            let sub = &line[u_idx + 8..];
+            if let Some(q1) = sub.find('"') {
+                let rest = &sub[q1 + 1..];
+                if let Some(q2) = rest.find('"') {
+                    process = rest[..q2].to_string();
+                }
+            }
+            if let Some(p_idx) = sub.find("pid=") {
+                let p_str: String = sub[p_idx + 4..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit())
+                    .collect();
+                pid = p_str.parse().unwrap_or(0);
+            }
+        }
+        if pid == 0 {
+            continue;
+        }
+        if seen.insert((port, pid)) {
+            list.push(models::PortEntry { port, pid, process });
+        }
+    }
+    list.sort_by_key(|e| e.port);
+    list.truncate(12);
+    list
+}
+
+#[tauri::command]
+fn pick_screen_color() -> Result<String, String> {
+    let out = Command::new("niri")
+        .args(["msg", "-j", "pick-color"])
+        .output()
+        .map_err(|e| format!("niri pick-color failed: {e}"))?;
+    if !out.status.success() {
+        return Err("cancelled".to_string());
+    }
+    let val: serde_json::Value =
+        serde_json::from_slice(&out.stdout).map_err(|e| format!("invalid json: {e}"))?;
+    let rgb = val
+        .get("rgb")
+        .and_then(|v| v.as_array())
+        .ok_or_else(|| "missing rgb".to_string())?;
+    if rgb.len() < 3 {
+        return Err("incomplete rgb".to_string());
+    }
+    let to_u8 = |v: &serde_json::Value| -> u8 {
+        let f = v.as_f64().unwrap_or(0.0);
+        if f <= 1.0 {
+            (f * 255.0).round().clamp(0.0, 255.0) as u8
+        } else {
+            f.round().clamp(0.0, 255.0) as u8
+        }
+    };
+    let r = to_u8(&rgb[0]);
+    let g = to_u8(&rgb[1]);
+    let b = to_u8(&rgb[2]);
+    Ok(format!("#{r:02X}{g:02X}{b:02X}"))
+}
+
+#[tauri::command]
+fn launch_tool(cmd: String) -> Result<(), String> {
+    match cmd.as_str() {
+        "kitty" => {
+            Command::new("kitty").spawn().map_err(|e| e.to_string())?;
+        }
+        "btop" => {
+            Command::new("kitty")
+                .args(["-e", "btop"])
+                .spawn()
+                .map_err(|e| e.to_string())?;
+        }
+        "nautilus" => {
+            Command::new("nautilus").spawn().map_err(|e| e.to_string())?;
+        }
+        "pavucontrol" => {
+            Command::new("pavucontrol").spawn().map_err(|e| e.to_string())?;
+        }
+        _ => return Err("Unknown tool".to_string()),
+    }
+    Ok(())
+}
+
+#[tauri::command]
 fn kill_process(pid: u32) -> Result<(), String> {
     if pid <= 1 || pid == std::process::id() {
         return Err("Refusing to kill protected process".to_string());
@@ -542,7 +688,12 @@ pub fn run() {
             set_app_volume,
             toggle_app_mute,
             get_process_monitor,
-            kill_process
+            kill_process,
+            get_local_ip,
+            ping_host,
+            list_open_ports,
+            pick_screen_color,
+            launch_tool
         ])
         .run(tauri::generate_context!())
         .expect("error while running garuda-notch");

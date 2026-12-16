@@ -115,9 +115,30 @@ pub struct NotchSnapshot {
     pub caffeine: bool,
 }
 
+#[derive(Serialize, Clone)]
+pub struct PortEntry {
+    pub port: u16,
+    pub pid: u32,
+    pub process: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct PillItemConfig {
+    pub id: String,
+    pub mode: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct TabItemConfig {
+    pub id: String,
+    pub visible: bool,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 #[serde(default)]
 pub struct UserSettings {
+    pub language: String,
+    pub notch_placement: String,
     pub notch_style: String,
     pub dnd: bool,
     pub anim_speed: String,
@@ -140,11 +161,16 @@ pub struct UserSettings {
     pub weather_lon: f64,
     pub muted_apps: Vec<String>,
     pub target_monitor: String,
+    pub pill_items: Vec<PillItemConfig>,
+    pub left_tabs: Vec<TabItemConfig>,
+    pub right_tabs: Vec<TabItemConfig>,
 }
 
 impl Default for UserSettings {
     fn default() -> Self {
         Self {
+            language: "en".to_string(),
+            notch_placement: "docked".to_string(),
             notch_style: "black".to_string(),
             dnd: false,
             anim_speed: "balanced".to_string(),
@@ -167,6 +193,9 @@ impl Default for UserSettings {
             weather_lon: 106.8456,
             muted_apps: Vec::new(),
             target_monitor: "Auto".to_string(),
+            pill_items: Vec::new(),
+            left_tabs: Vec::new(),
+            right_tabs: Vec::new(),
         }
     }
 }

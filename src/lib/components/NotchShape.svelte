@@ -6,6 +6,7 @@
     bottomRadius?: number;
     minWidth?: number;
     animSpeed?: "snappy" | "balanced" | "smooth";
+    placement?: "docked" | "floating";
     fill?: string;
     stroke?: string;
     children?: import("svelte").Snippet;
@@ -16,6 +17,7 @@
     bottomRadius = 18,
     minWidth = 112,
     animSpeed = "balanced",
+    placement = "docked",
     fill = "#000000",
     stroke = "transparent",
     children,
@@ -115,12 +117,26 @@
 
 <div
   class="notch-wrap"
+  class:floating={placement === "floating"}
   style:width={`${width}px`}
   style:height={`${height}px`}
-  style:--ear={`${earRadius}px`}
+  style:--ear={`${placement === "floating" ? 4 : earRadius}px`}
 >
   <svg class="notch-svg" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
-    <path d={pathData} {fill} {stroke} stroke-width="1.2" />
+    {#if placement === "floating"}
+      <rect
+        x="0.6"
+        y="0.6"
+        width={Math.max(1, width - 1.2)}
+        height={Math.max(1, height - 1.2)}
+        rx={Math.min(radius, height / 2)}
+        {fill}
+        stroke={stroke === "transparent" ? "rgba(255, 255, 255, 0.12)" : stroke}
+        stroke-width="1.2"
+      />
+    {:else}
+      <path d={pathData} {fill} {stroke} stroke-width="1.2" />
+    {/if}
   </svg>
   <div class="notch-content" bind:this={contentEl}>
     {@render children?.()}
@@ -131,7 +147,12 @@
   .notch-wrap {
     position: relative;
     overflow: hidden;
-    will-change: width, height;
+    will-change: width, height, margin-top;
+    transition: margin-top 180ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .notch-wrap.floating {
+    margin-top: 8px;
+    filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.45));
   }
 
   .notch-svg {

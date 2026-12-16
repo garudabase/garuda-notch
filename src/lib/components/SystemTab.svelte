@@ -80,6 +80,7 @@
     mode={pickerMode}
     wifiOn={wifiSsid !== "Disconnected"}
     {btOn}
+    {netSpeed}
     onBack={() => (pickerMode = null)}
     onToggleBtPower={onToggleBt}
     {onRefresh}

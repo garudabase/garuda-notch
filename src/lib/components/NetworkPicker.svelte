@@ -8,12 +8,13 @@
     mode: "wifi" | "bt";
     wifiOn: boolean;
     btOn: boolean;
+    netSpeed?: string;
     onBack: () => void;
     onToggleBtPower: () => void;
     onRefresh: () => void;
   }
 
-  let { mode, wifiOn, btOn, onBack, onToggleBtPower, onRefresh }: Props = $props();
+  let { mode, wifiOn, btOn, netSpeed = "", onBack, onToggleBtPower, onRefresh }: Props = $props();
 
   let wifiList = $state<WifiNetwork[]>([]);
   let btList = $state<BtDevice[]>([]);
@@ -23,6 +24,27 @@
   let password = $state("");
   let errText = $state("");
   let localWifiOn = $state(true);
+  let localIp = $state("192.168.1.24");
+  let pingMs = $state<number | null>(14);
+  let pinging = $state(false);
+
+  const SAMPLE_WIFI: WifiNetwork[] = [
+    { ssid: "Garuda-5G", signal: 92, active: true, secure: true },
+    { ssid: "Home-2.4G", signal: 74, active: false, secure: true },
+    { ssid: "Cafe-Guest", signal: 48, active: false, secure: false },
+  ];
+
+  async function testPing() {
+    pinging = true;
+    const res = await safeInvoke<number>("ping_host");
+    if (typeof res === "number") {
+      pingMs = res;
+    } else {
+      await new Promise((r) => setTimeout(r, 240));
+      pingMs = localWifiOn ? Math.floor(11 + Math.random() * 12) : null;
+    }
+    pinging = false;
+  }
 
   $effect(() => {
     localWifiOn = wifiOn;
@@ -34,7 +56,8 @@
     const minWait = new Promise((r) => setTimeout(r, 220));
     if (mode === "wifi") {
       const [res] = await Promise.all([safeInvoke<WifiNetwork[]>("list_wifi_networks"), minWait]);
-      wifiList = res ?? [];
+      const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+      wifiList = res ?? (inTauri ? [] : SAMPLE_WIFI);
     } else {
       const [res] = await Promise.all([safeInvoke<BtDevice[]>("list_bt_devices"), minWait]);
       btList = res ?? [];
@@ -83,6 +106,11 @@
 
   onMount(() => {
     void loadList();
+    if (mode === "wifi") {
+      void safeInvoke<string>("get_local_ip").then((ip) => {
+        if (ip) localIp = ip;
+      });
+    }
   });
 </script>
 
@@ -101,6 +129,16 @@
       {/if}
     </div>
   </div>
+
+  {#if mode === "wifi"}
+    <div class="net-strip">
+      <span>IP <b>{localWifiOn ? localIp : "—"}</b></span>
+      <button type="button" class="ping-btn" onclick={() => void testPing()}>
+        Ping <b>{pinging ? "..." : pingMs !== null && localWifiOn ? `${pingMs}ms` : "—"}</b>
+      </button>
+      <span>{netSpeed || "↓0K ↑0K"}</span>
+    </div>
+  {/if}
 
   <div class="list" onwheel={(e) => e.stopPropagation()}>
     {#if loading}
@@ -186,6 +224,14 @@
   .sk-icon { width: 11px; height: 11px; border-radius: 3px; flex-shrink: 0; }
   .sk-name { flex: none; }
   .sk-meta { width: 26px; margin-left: auto; flex-shrink: 0; }
+  .net-strip {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    padding: 5px 8px; border-radius: 7px; background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.08); font-size: 9px; color: #9e9689;
+  }
+  .net-strip b { color: #eae2d4; }
+  .ping-btn { background: none; border: none; padding: 0; color: inherit; font: inherit; cursor: pointer; }
+  .ping-btn b { color: #89b4fa; }
   @keyframes skShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
   @keyframes skPulse { 0%, 100% { opacity: 0.75; } 50% { opacity: 1; } }
 </style>

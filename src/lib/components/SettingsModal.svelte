@@ -1,8 +1,25 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { safeInvoke, type UserSettings } from "../ipc";
+  import {
+    DEFAULT_LEFT_TABS,
+    DEFAULT_PILL_ITEMS,
+    DEFAULT_RIGHT_TABS,
+    normalizeLeftTabs,
+    normalizePillItems,
+    normalizeRightTabs,
+    safeInvoke,
+    type LeftTabId,
+    type PillItemConfig,
+    type PillItemId,
+    type PillMode,
+    type RightTabId,
+    type TabItemConfig,
+    type UserSettings,
+  } from "../ipc";
   import type { IconName } from "../icons/paths";
+  import { t, type I18nKey } from "../i18n";
   import Icon from "./Icon.svelte";
+  import GarudaLogo from "./GarudaLogo.svelte";
   import Slider from "./Slider.svelte";
 
   interface Props {
@@ -14,14 +31,101 @@
 
   let { settings, standalone = false, onUpdate, onClose }: Props = $props();
 
-  type TabId = "appearance" | "behavior" | "notifications" | "system" | "about";
-  const TABS: { id: TabId; label: string; icon: IconName }[] = [
-    { id: "appearance", label: "Appearance", icon: "palette" },
-    { id: "behavior", label: "Behavior", icon: "actions" },
-    { id: "notifications", label: "Notifications", icon: "bell" },
-    { id: "system", label: "System", icon: "cpu" },
-    { id: "about", label: "About", icon: "privacy" },
+  type TabId = "appearance" | "notch" | "behavior" | "notifications" | "system" | "about";
+  const TABS: { id: TabId; labelKey: I18nKey; icon: IconName }[] = [
+    { id: "appearance", labelKey: "settings.tab.appearance", icon: "palette" },
+    { id: "notch", labelKey: "settings.tab.notch", icon: "sliders" },
+    { id: "behavior", labelKey: "settings.tab.behavior", icon: "actions" },
+    { id: "notifications", labelKey: "settings.tab.notifications", icon: "bell" },
+    { id: "system", labelKey: "settings.tab.system", icon: "cpu" },
+    { id: "about", labelKey: "settings.tab.about", icon: "privacy" },
   ];
+  const tr = (key: I18nKey) => t(settings.language, key);
+
+  const PILL_META: Record<PillItemId, { label: string; icon?: IconName; color: string; hasAuto: boolean; hint: string }> = {
+    garuda: { label: "GarudaBase Logo", color: "#f59e0b", hasAuto: false, hint: "Brand icon" },
+    clock: { label: "Clock", icon: "timer", color: "#eae2d4", hasAuto: false, hint: "Current time" },
+    cpu: { label: "CPU", icon: "cpu", color: "#89b4fa", hasAuto: true, hint: "Auto: ≥ 80% load" },
+    ram: { label: "RAM", icon: "ram", color: "#cba6f7", hasAuto: true, hint: "Auto: ≥ 80% used" },
+    disk: { label: "Storage", icon: "storage", color: "#fab387", hasAuto: true, hint: "Auto: ≥ 85% full" },
+    battery: { label: "Battery", icon: "battery", color: "#a6e3a1", hasAuto: true, hint: "Auto: low / charging" },
+    privacy: { label: "Privacy", icon: "privacy", color: "#f38ba8", hasAuto: true, hint: "Cam, Mic, Share, Scratchpad" },
+    media: { label: "Media", icon: "media", color: "#fab387", hasAuto: true, hint: "Auto: saat play" },
+    timer: { label: "Timer / Pomo", icon: "timer", color: "#89b4fa", hasAuto: true, hint: "Auto: saat aktif" },
+    dnd: { label: "Do Not Disturb", icon: "moon", color: "#cba6f7", hasAuto: true, hint: "Auto: saat DND on" },
+    caffeine: { label: "Caffeine", icon: "caffeine", color: "#f9e2af", hasAuto: true, hint: "Auto: saat aktif" },
+    notif: { label: "Notifications", icon: "bell", color: "#f9e2af", hasAuto: true, hint: "Auto: saat ada notif" },
+  };
+
+  let notchSub = $state<"pill" | "left" | "right">("pill");
+  let dragIdx = $state<number | null>(null);
+  let overIdx = $state<number | null>(null);
+
+  const LEFT_TAB_META: Record<LeftTabId, { label: string; icon: IconName; color: string }> = {
+    calendar: { label: "Calendar", icon: "calendar", color: "#89b4fa" },
+    agenda: { label: "Agenda", icon: "agenda", color: "#cba6f7" },
+    notes: { label: "Notes", icon: "notes", color: "#a6e3a1" },
+    weather: { label: "Weather", icon: "cloud", color: "#f9e2af" },
+  };
+
+  const RIGHT_TAB_META: Record<RightTabId, { label: string; icon: IconName; color: string }> = {
+    system: { label: "System & Media", icon: "system", color: "#89b4fa" },
+    notif: { label: "Notifications", icon: "bell", color: "#f9e2af" },
+    actions: { label: "Action Center", icon: "actions", color: "#cba6f7" },
+    privacy: { label: "Privacy", icon: "privacy", color: "#f38ba8" },
+    shelf: { label: "Drop Shelf", icon: "shelf", color: "#fab387" },
+    tools: { label: "Tools", icon: "tools", color: "#94e2d5" },
+  };
+
+  const pillItems = $derived(normalizePillItems(settings.pill_items));
+  const leftTabs = $derived(normalizeLeftTabs(settings.left_tabs));
+  const rightTabs = $derived(normalizeRightTabs(settings.right_tabs));
+
+  function setPillMode(id: PillItemId, mode: PillMode) {
+    patch({ pill_items: pillItems.map((it) => (it.id === id ? { ...it, mode } : it)) });
+  }
+
+  function reorderPill(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= pillItems.length || to >= pillItems.length) return;
+    const next = [...pillItems];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    patch({ pill_items: next });
+  }
+
+  function resetPillItems() {
+    patch({ pill_items: DEFAULT_PILL_ITEMS.map((i) => ({ ...i })) });
+  }
+
+  function toggleLeftTab(id: LeftTabId) {
+    const visibleCount = leftTabs.filter((t) => t.visible).length;
+    const target = leftTabs.find((t) => t.id === id);
+    if (target?.visible && visibleCount <= 1) return;
+    patch({ left_tabs: leftTabs.map((t) => (t.id === id ? { ...t, visible: !t.visible } : t)) });
+  }
+
+  function reorderLeftTabs(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= leftTabs.length || to >= leftTabs.length) return;
+    const next = [...leftTabs];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    patch({ left_tabs: next });
+  }
+
+  function toggleRightTab(id: RightTabId) {
+    const visibleCount = rightTabs.filter((t) => t.visible).length;
+    const target = rightTabs.find((t) => t.id === id);
+    if (target?.visible && visibleCount <= 1) return;
+    patch({ right_tabs: rightTabs.map((t) => (t.id === id ? { ...t, visible: !t.visible } : t)) });
+  }
+
+  function reorderRightTabs(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= rightTabs.length || to >= rightTabs.length) return;
+    const next = [...rightTabs];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    patch({ right_tabs: next });
+  }
 
   const KNOWN_APPS = ["Spotify", "Discord", "Brave", "Telegram", "Slack"];
   const TIMEZONES = [
@@ -151,23 +255,23 @@
   >
     <aside class="sidebar">
       <div class="brand" data-tauri-drag-region>
-        <span class="dot"></span>
+        <GarudaLogo size={14} />
         <span>GarudaNotch</span>
       </div>
       <nav class="nav">
         {#each TABS as tab (tab.id)}
           <button class:active={activeTab === tab.id} onclick={() => (activeTab = tab.id)}>
             <Icon name={tab.icon} size={13} />
-            <span>{tab.label}</span>
+            <span>{tr(tab.labelKey)}</span>
           </button>
         {/each}
       </nav>
-      <div class="mock-note">{standalone ? "Live Settings" : "Preview Mode"}</div>
+      <div class="mock-note">{standalone ? tr("settings.live") : tr("settings.preview")}</div>
     </aside>
 
     <div class="content">
       <header class="content-head" data-tauri-drag-region>
-        <h2>{TABS.find((t) => t.id === activeTab)?.label}</h2>
+        <h2>{tr(TABS.find((t) => t.id === activeTab)?.labelKey ?? "settings.tab.appearance")}</h2>
         <button class="close-btn" onclick={onClose} aria-label="Close settings">
           <Icon name="close" size={13} />
         </button>
@@ -175,37 +279,260 @@
 
       <div class="body">
         {#if activeTab === "appearance"}
-          <div class="group-label">Style Mode</div>
+          <div class="group-label">{tr("appearance.language")}</div>
+          <div class="seg-track">
+            <button type="button" class:selected={(settings.language ?? "en") === "en"} onclick={() => patch({ language: "en" })}>English (EN)</button>
+            <button type="button" class:selected={settings.language === "id"} onclick={() => patch({ language: "id" })}>Bahasa Indonesia (ID)</button>
+          </div>
+
+          <div class="group-label">{tr("appearance.placement")}</div>
+          <div class="cards-2">
+            <button class="choice-card" class:selected={(settings.notch_placement ?? "docked") === "docked"} onclick={() => patch({ notch_placement: "docked" })}>
+              <div class="swatch placement docked"><span></span></div>
+              <div>
+                <div class="c-title">{tr("appearance.docked")}</div>
+                <div class="c-sub">{tr("appearance.dockedSub")}</div>
+              </div>
+            </button>
+            <button class="choice-card" class:selected={settings.notch_placement === "floating"} onclick={() => patch({ notch_placement: "floating" })}>
+              <div class="swatch placement floating"><span></span></div>
+              <div>
+                <div class="c-title">{tr("appearance.floating")}</div>
+                <div class="c-sub">{tr("appearance.floatingSub")}</div>
+              </div>
+            </button>
+          </div>
+
+          <div class="group-label">{tr("appearance.style")}</div>
           <div class="cards-2">
             <button class="choice-card" class:selected={settings.notch_style === "black"} onclick={() => patch({ notch_style: "black" })}>
               <div class="swatch black"></div>
               <div>
-                <div class="c-title">Black (OLED)</div>
-                <div class="c-sub">Pure #000000 notch</div>
+                <div class="c-title">{tr("appearance.black")}</div>
+                <div class="c-sub">{tr("appearance.blackSub")}</div>
               </div>
             </button>
             <button class="choice-card" class:selected={settings.notch_style === "theme"} onclick={() => patch({ notch_style: "theme" })}>
               <div class="swatch theme"></div>
               <div>
-                <div class="c-title">Theme</div>
-                <div class="c-sub">Accent rim & surface</div>
+                <div class="c-title">{tr("appearance.theme")}</div>
+                <div class="c-sub">{tr("appearance.themeSub")}</div>
               </div>
             </button>
           </div>
 
-          <div class="group-label">Animation Feel</div>
-          <div class="seg-row">
+          <div class="group-label">{tr("appearance.anim")}</div>
+          <div class="seg-track">
             {#each ["snappy", "balanced", "smooth"] as sp}
               <button class:selected={settings.anim_speed === sp} onclick={() => patch({ anim_speed: sp as UserSettings["anim_speed"] })}>{sp}</button>
             {/each}
           </div>
 
-          <div class="group-label">Notch Width</div>
-          <div class="seg-row">
+          <div class="group-label">{tr("appearance.width")}</div>
+          <div class="seg-track">
             {#each ["compact", "standard", "wide"] as w}
               <button class:selected={settings.notch_scale === w} onclick={() => patch({ notch_scale: w as UserSettings["notch_scale"] })}>{w}</button>
             {/each}
           </div>
+
+        {:else if activeTab === "notch"}
+          <div class="seg-track">
+            <button type="button" class:selected={notchSub === "pill"} onclick={() => (notchSub = "pill")}>{tr("notch.sub.pill")}</button>
+            <button type="button" class:selected={notchSub === "left"} onclick={() => (notchSub = "left")}>{tr("notch.sub.left")}</button>
+            <button type="button" class:selected={notchSub === "right"} onclick={() => (notchSub = "right")}>{tr("notch.sub.right")}</button>
+          </div>
+
+          {#if notchSub === "pill"}
+            <div class="pill-preview-wrap">
+              <div class="group-label">{tr("notch.preview")}</div>
+              <div class="pill-preview">
+                {#each pillItems as item (item.id)}
+                  {#if item.mode !== "off"}
+                    <span class="pv-chip" class:auto={item.mode === "auto"} title={`${PILL_META[item.id].label} (${item.mode})`}>
+                      {#if item.id === "garuda"}
+                        <GarudaLogo size={11} />
+                      {:else if item.id === "clock"}
+                        <span>11:15</span>
+                      {:else if item.id === "cpu"}
+                        <Icon name="cpu" size={10} color="#89b4fa" /><span>13%</span>
+                      {:else if item.id === "ram"}
+                        <Icon name="ram" size={10} color="#cba6f7" /><span>59%</span>
+                      {:else if item.id === "disk"}
+                        <Icon name="storage" size={10} color="#fab387" /><span>89%</span>
+                      {:else if item.id === "battery"}
+                        <Icon name="battery" size={10} color="#a6e3a1" /><span>82%</span>
+                      {:else if PILL_META[item.id].icon}
+                        <Icon name={PILL_META[item.id].icon!} size={10} color={PILL_META[item.id].color} />
+                      {/if}
+                    </span>
+                  {/if}
+                {/each}
+              </div>
+            </div>
+
+            <div class="row-between" style="margin-bottom:0;">
+              <span class="group-label" style="margin:0;">Drag untuk urutkan ikon</span>
+              <button type="button" class="reset-btn" onclick={resetPillItems}>Reset Default</button>
+            </div>
+
+            <div class="dnd-list">
+              {#each pillItems as item, idx (item.id)}
+                {@const meta = PILL_META[item.id]}
+                <div
+                  class="dnd-row"
+                  class:dragging={dragIdx === idx}
+                  class:drop-over={overIdx === idx && dragIdx !== null && dragIdx !== idx}
+                  draggable="true"
+                  role="listitem"
+                  ondragstart={(e) => {
+                    dragIdx = idx;
+                    if (e.dataTransfer) {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", item.id);
+                    }
+                  }}
+                  ondragover={(e) => {
+                    e.preventDefault();
+                    overIdx = idx;
+                  }}
+                  ondragleave={() => {
+                    if (overIdx === idx) overIdx = null;
+                  }}
+                  ondrop={(e) => {
+                    e.preventDefault();
+                    if (dragIdx !== null) reorderPill(dragIdx, idx);
+                    dragIdx = null;
+                    overIdx = null;
+                  }}
+                  ondragend={() => {
+                    dragIdx = null;
+                    overIdx = null;
+                  }}
+                >
+                  <span class="drag-grip" title="Drag to reorder">⋮⋮</span>
+                  <span class="dnd-icon">
+                    {#if item.id === "garuda"}
+                      <GarudaLogo size={11} />
+                    {:else if meta.icon}
+                      <Icon name={meta.icon} size={12} color={meta.color} />
+                    {/if}
+                  </span>
+                  <div class="dnd-info">
+                    <span class="dnd-name">{meta.label}</span>
+                    <span class="dnd-hint">{meta.hint}</span>
+                  </div>
+                  <div class="mode-seg">
+                    <button
+                      type="button"
+                      class:active={item.mode === "always"}
+                      onclick={() => setPillMode(item.id, "always")}
+                    >Always</button>
+                    {#if meta.hasAuto}
+                      <button
+                        type="button"
+                        class:active={item.mode === "auto"}
+                        onclick={() => setPillMode(item.id, "auto")}
+                      >Auto</button>
+                    {/if}
+                    <button
+                      type="button"
+                      class:active={item.mode === "off"}
+                      class:off={item.mode === "off"}
+                      onclick={() => setPillMode(item.id, "off")}
+                    >Off</button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+
+          {:else if notchSub === "left"}
+            <div class="row-between" style="margin-bottom:0;">
+              <span class="group-label" style="margin:0;">Urutan & tampil/sembunyi tab kiri</span>
+              <button type="button" class="reset-btn" onclick={() => patch({ left_tabs: DEFAULT_LEFT_TABS.map((t) => ({ ...t })) })}>Reset Default</button>
+            </div>
+            <div class="dnd-list">
+              {#each leftTabs as item, idx (item.id)}
+                {@const meta = LEFT_TAB_META[item.id]}
+                <div
+                  class="dnd-row"
+                  class:dragging={dragIdx === idx}
+                  class:drop-over={overIdx === idx && dragIdx !== null && dragIdx !== idx}
+                  draggable="true"
+                  role="listitem"
+                  ondragstart={(e) => {
+                    dragIdx = idx;
+                    if (e.dataTransfer) {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", item.id);
+                    }
+                  }}
+                  ondragover={(e) => { e.preventDefault(); overIdx = idx; }}
+                  ondragleave={() => { if (overIdx === idx) overIdx = null; }}
+                  ondrop={(e) => {
+                    e.preventDefault();
+                    if (dragIdx !== null) reorderLeftTabs(dragIdx, idx);
+                    dragIdx = null;
+                    overIdx = null;
+                  }}
+                  ondragend={() => { dragIdx = null; overIdx = null; }}
+                >
+                  <span class="drag-grip" title="Drag to reorder">⋮⋮</span>
+                  <span class="dnd-icon"><Icon name={meta.icon} size={12} color={meta.color} /></span>
+                  <div class="dnd-info">
+                    <span class="dnd-name">{meta.label}</span>
+                  </div>
+                  <div class="mode-seg">
+                    <button type="button" class:active={item.visible} onclick={() => !item.visible && toggleLeftTab(item.id)}>Show</button>
+                    <button type="button" class:active={!item.visible} class:off={!item.visible} onclick={() => item.visible && toggleLeftTab(item.id)}>Hide</button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+
+          {:else}
+            <div class="row-between" style="margin-bottom:0;">
+              <span class="group-label" style="margin:0;">Urutan & tampil/sembunyi tab kanan</span>
+              <button type="button" class="reset-btn" onclick={() => patch({ right_tabs: DEFAULT_RIGHT_TABS.map((t) => ({ ...t })) })}>Reset Default</button>
+            </div>
+            <div class="dnd-list">
+              {#each rightTabs as item, idx (item.id)}
+                {@const meta = RIGHT_TAB_META[item.id]}
+                <div
+                  class="dnd-row"
+                  class:dragging={dragIdx === idx}
+                  class:drop-over={overIdx === idx && dragIdx !== null && dragIdx !== idx}
+                  draggable="true"
+                  role="listitem"
+                  ondragstart={(e) => {
+                    dragIdx = idx;
+                    if (e.dataTransfer) {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", item.id);
+                    }
+                  }}
+                  ondragover={(e) => { e.preventDefault(); overIdx = idx; }}
+                  ondragleave={() => { if (overIdx === idx) overIdx = null; }}
+                  ondrop={(e) => {
+                    e.preventDefault();
+                    if (dragIdx !== null) reorderRightTabs(dragIdx, idx);
+                    dragIdx = null;
+                    overIdx = null;
+                  }}
+                  ondragend={() => { dragIdx = null; overIdx = null; }}
+                >
+                  <span class="drag-grip" title="Drag to reorder">⋮⋮</span>
+                  <span class="dnd-icon"><Icon name={meta.icon} size={12} color={meta.color} /></span>
+                  <div class="dnd-info">
+                    <span class="dnd-name">{meta.label}</span>
+                  </div>
+                  <div class="mode-seg">
+                    <button type="button" class:active={item.visible} onclick={() => !item.visible && toggleRightTab(item.id)}>Show</button>
+                    <button type="button" class:active={!item.visible} class:off={!item.visible} onclick={() => item.visible && toggleRightTab(item.id)}>Hide</button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+          {/if}
 
         {:else if activeTab === "behavior"}
           <div class="field">
@@ -376,7 +703,6 @@
     display: flex; flex-direction: column; gap: 12px;
   }
   .brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px; font-size: 12px; font-weight: 700; cursor: grab; }
-  .dot { width: 8px; height: 8px; border-radius: 50%; background: linear-gradient(135deg, #89b4fa, #cba6f7); }
   .nav { display: flex; flex-direction: column; gap: 4px; flex: 1; }
   .nav button {
     display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: none; border-radius: 9px;
@@ -413,8 +739,30 @@
   .swatch { width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.2); flex-shrink: 0; }
   .swatch.black { background: #000000; }
   .swatch.theme { background: linear-gradient(135deg, #1e1e2e, #cba6f7); }
+  .swatch.placement {
+    background: rgba(255, 255, 255, 0.08); display: flex; justify-content: center; overflow: hidden;
+  }
+  .swatch.placement.docked { align-items: flex-start; }
+  .swatch.placement.docked span { width: 14px; height: 6px; background: #eae2d4; border-radius: 0 0 4px 4px; }
+  .swatch.placement.floating { align-items: flex-start; padding-top: 4px; }
+  .swatch.placement.floating span { width: 14px; height: 6px; background: #89b4fa; border-radius: 999px; }
   .c-title { font-size: 11px; font-weight: 700; }
   .c-sub { font-size: 9px; color: #9e9689; margin-top: 2px; }
+
+  .seg-track {
+    display: flex; gap: 3px; padding: 3px; border-radius: 10px;
+    background: rgba(0, 0, 0, 0.38); border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .seg-track button {
+    flex: 1; padding: 6px 8px; border-radius: 7px; border: none;
+    background: transparent; color: #9e9689; font: inherit; font-size: 10px; font-weight: 700;
+    text-transform: capitalize; cursor: pointer; transition: background 140ms, color 140ms, box-shadow 140ms;
+  }
+  .seg-track button:hover { color: #eae2d4; }
+  .seg-track button.selected {
+    background: rgba(137, 180, 250, 0.22); color: #89b4fa;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(137, 180, 250, 0.32);
+  }
 
   .seg-row { display: flex; gap: 6px; flex-wrap: wrap; }
   .seg-row button {
@@ -457,4 +805,41 @@
   .about-title { font-size: 13px; font-weight: 700; color: #89b4fa; }
   .about-sub { font-size: 11px; color: #eae2d4; line-height: 1.45; }
   .about-meta { font-size: 10px; color: #9e9689; margin-top: 4px; }
+
+  .pill-preview-wrap { display: flex; flex-direction: column; gap: 6px; align-items: center; }
+  .pill-preview {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 14px;
+    background: #000000; border: 1px solid rgba(255, 255, 255, 0.16);
+    border-radius: 999px; min-height: 26px; font-size: 10px; font-weight: 700;
+  }
+  .pv-chip { display: inline-flex; align-items: center; gap: 3px; color: #eae2d4; }
+  .pv-chip.auto { opacity: 0.55; }
+  .reset-btn {
+    background: none; border: none; color: #89b4fa; font: inherit; font-size: 9.5px; font-weight: 700; cursor: pointer;
+  }
+  .reset-btn:hover { text-decoration: underline; }
+
+  .dnd-list { display: flex; flex-direction: column; gap: 5px; }
+  .dnd-row {
+    display: flex; align-items: center; gap: 8px; padding: 6px 8px;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 9px; cursor: grab; transition: border-color 120ms, background 120ms, opacity 120ms;
+  }
+  .dnd-row:active { cursor: grabbing; }
+  .dnd-row.dragging { opacity: 0.45; }
+  .dnd-row.drop-over { border-color: #89b4fa; background: rgba(137, 180, 250, 0.12); }
+  .drag-grip { color: #7a7368; font-size: 11px; letter-spacing: -1px; user-select: none; }
+  .dnd-icon { width: 18px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .dnd-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  .dnd-name { font-size: 10.5px; font-weight: 700; color: #eae2d4; }
+  .dnd-hint { font-size: 8.5px; color: #9e9689; }
+  .mode-seg {
+    display: inline-flex; gap: 2px; background: rgba(0, 0, 0, 0.28); padding: 2px; border-radius: 7px;
+  }
+  .mode-seg button {
+    border: none; background: transparent; color: #9e9689; font: inherit; font-size: 9px; font-weight: 700;
+    padding: 3px 6px; border-radius: 5px; cursor: pointer; transition: background 120ms, color 120ms;
+  }
+  .mode-seg button.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
+  .mode-seg button.active.off { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
 </style>

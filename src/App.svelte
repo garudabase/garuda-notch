@@ -6,18 +6,24 @@
   import {
     copyDroppedData,
     DEFAULT_SETTINGS,
+    normalizeLeftTabs,
+    normalizePillItems,
+    normalizeRightTabs,
     safeInvoke,
     type AgendaItem,
     type FastOsdState,
     type NotchSnapshot,
     type NotifPayload,
+    type RightTabId,
     type SystemStats,
     type UserSettings,
     type WatchEvent,
     type WorkspaceInfo,
   } from "./lib/ipc";
   import type { IconName } from "./lib/icons/paths";
+  import { t, type I18nKey } from "./lib/i18n";
   import Icon from "./lib/components/Icon.svelte";
+  import GarudaLogo from "./lib/components/GarudaLogo.svelte";
   import NotchShape from "./lib/components/NotchShape.svelte";
   import CalendarCard from "./lib/components/CalendarCard.svelte";
   import SystemTab from "./lib/components/SystemTab.svelte";
@@ -28,13 +34,60 @@
   import SettingsModal from "./lib/components/SettingsModal.svelte";
   import TimerPopover from "./lib/components/TimerPopover.svelte";
   import ShelfTab, { type ShelfItem } from "./lib/components/ShelfTab.svelte";
+  import ToolsTab from "./lib/components/ToolsTab.svelte";
 
   const isSettingsWin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "settings";
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
+  const RIGHT_TAB_KEY = "garuda-notch-right-tab-id";
+  const VALID_RIGHT_TABS: RightTabId[] = ["system", "notif", "actions", "privacy", "shelf", "tools"];
+  function loadRightTab(): RightTabId {
+    if (typeof localStorage === "undefined") return "system";
+    const raw = localStorage.getItem(RIGHT_TAB_KEY) as RightTabId | null;
+    if (raw && VALID_RIGHT_TABS.includes(raw)) return raw;
+    return "system";
+  }
+
   let hovered = $state(false);
-  let sysTab = $state<0 | 1 | 2 | 3 | 4>(0);
-  let userSettings = $state<UserSettings>({ ...DEFAULT_SETTINGS });
+  let sysTabId = $state<RightTabId>(loadRightTab());
+
+  const SETTINGS_KEY = "garuda-notch-settings";
+  function loadLocalSettings(): UserSettings {
+    if (typeof localStorage === "undefined") return { ...DEFAULT_SETTINGS };
+    try {
+      const raw = localStorage.getItem(SETTINGS_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<UserSettings>;
+        return {
+          ...DEFAULT_SETTINGS,
+          ...parsed,
+          pill_items: normalizePillItems(parsed.pill_items),
+          left_tabs: normalizeLeftTabs(parsed.left_tabs),
+          right_tabs: normalizeRightTabs(parsed.right_tabs),
+        };
+      }
+    } catch {}
+    return { ...DEFAULT_SETTINGS };
+  }
+
+  let userSettings = $state<UserSettings>(loadLocalSettings());
+  const tr = (key: I18nKey) => t(userSettings.language, key);
+  const pillItems = $derived(normalizePillItems(userSettings.pill_items));
+  const visibleRightTabs = $derived.by(() => {
+    const list = normalizeRightTabs(userSettings.right_tabs).filter((t) => t.visible);
+    return list.length > 0 ? list : [{ id: "system" as RightTabId, visible: true }];
+  });
+  const sysTabIdx = $derived(Math.max(0, visibleRightTabs.findIndex((t) => t.id === sysTabId)));
+
+  $effect(() => {
+    if (!visibleRightTabs.some((t) => t.id === sysTabId)) {
+      sysTabId = visibleRightTabs[0].id;
+      return;
+    }
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(RIGHT_TAB_KEY, sysTabId);
+    }
+  });
   const notchStyle = $derived(userSettings.notch_style);
   const dnd = $derived(userSettings.dnd);
   const compactMinWidth = $derived(
@@ -234,9 +287,21 @@
   }
 
   function updateSettings(next: UserSettings) {
-    userSettings = next;
+    const normalized: UserSettings = {
+      ...DEFAULT_SETTINGS,
+      ...next,
+      pill_items: normalizePillItems(next.pill_items),
+      left_tabs: normalizeLeftTabs(next.left_tabs),
+      right_tabs: normalizeRightTabs(next.right_tabs),
+    };
+    userSettings = normalized;
+    if (typeof localStorage !== "undefined") {
+      try {
+        localStorage.setItem(SETTINGS_KEY, JSON.stringify(normalized));
+      } catch {}
+    }
     updateClock();
-    void safeInvoke("save_settings", { settings: next });
+    void safeInvoke("save_settings", { settings: normalized });
   }
 
   async function syncLocationByGps() {
@@ -492,10 +557,10 @@
     showBanner(`${volume}%`, 1400, "volume", "#f5c2e7", volume, "linear-gradient(90deg, #f5c2e7, #cba6f7)");
   }
 
-  function openJump(tab: 0 | 1 | 2 | 3 | 4 = 0) {
+  function openJump(tab: RightTabId = "system") {
     if (enterTimer) clearTimeout(enterTimer);
     bannerText = "";
-    sysTab = tab;
+    if (visibleRightTabs.some((t) => t.id === tab)) sysTabId = tab;
     void setExpanded(true);
   }
 
@@ -525,7 +590,8 @@
     const now = Date.now();
     if (now - lastSwipe < 220) return;
     lastSwipe = now;
-    sysTab = ((sysTab + (d > 0 ? 1 : -1) + 5) % 5) as 0 | 1 | 2 | 3 | 4;
+    const total = visibleRightTabs.length;
+    sysTabId = visibleRightTabs[(sysTabIdx + (d > 0 ? 1 : -1) + total) % total].id;
   }
 
   function handleRightWheel(e: WheelEvent) {
@@ -536,7 +602,8 @@
     if (now - lastSwipe < 220) return;
     lastSwipe = now;
     const d = e.shiftKey ? e.deltaY : e.deltaX;
-    sysTab = ((sysTab + (d > 0 ? 1 : -1) + 5) % 5) as 0 | 1 | 2 | 3 | 4;
+    const total = visibleRightTabs.length;
+    sysTabId = visibleRightTabs[(sysTabIdx + (d > 0 ? 1 : -1) + total) % total].id;
   }
 
   function startTimer(mins: number, phase: "focus" | "break" | null = null) {
@@ -648,11 +715,25 @@
 
   onMount(() => {
     void safeInvoke<UserSettings>("get_settings").then((saved) => {
-      if (saved) userSettings = { ...DEFAULT_SETTINGS, ...saved };
+      if (saved) {
+        userSettings = {
+          ...DEFAULT_SETTINGS,
+          ...saved,
+          pill_items: normalizePillItems(saved.pill_items),
+          left_tabs: normalizeLeftTabs(saved.left_tabs),
+          right_tabs: normalizeRightTabs(saved.right_tabs),
+        };
+      }
     });
     const unlistenSettings = inTauri
       ? listen<UserSettings>("notch://settings-updated", (ev) => {
-          userSettings = { ...DEFAULT_SETTINGS, ...ev.payload };
+          userSettings = {
+            ...DEFAULT_SETTINGS,
+            ...ev.payload,
+            pill_items: normalizePillItems(ev.payload.pill_items),
+            left_tabs: normalizeLeftTabs(ev.payload.left_tabs),
+            right_tabs: normalizeRightTabs(ev.payload.right_tabs),
+          };
         })
       : null;
 
@@ -682,8 +763,9 @@
       if (!hovered || timerOpen || powerOpen) return;
       const tag = (document.activeElement as HTMLElement | null)?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA") return;
-      if (e.key >= "1" && e.key <= "5") {
-        sysTab = (Number(e.key) - 1) as 0 | 1 | 2 | 3 | 4;
+      if (e.key >= "1" && e.key <= "6") {
+        const idx = Number(e.key) - 1;
+        if (visibleRightTabs[idx]) sysTabId = visibleRightTabs[idx].id;
       } else if (e.code === "Space") {
         e.preventDefault();
         mediaPlaying = !mediaPlaying;
@@ -802,6 +884,7 @@
       bottomRadius={hovered ? 20 : 14}
       minWidth={compactMinWidth}
       animSpeed={userSettings.anim_speed}
+      placement={userSettings.notch_placement}
     >
       {#if dropActive}
         <div class="compact-row"><Icon name="clip" size={12} color="#89b4fa" /> Drop to Copy</div>
@@ -843,62 +926,163 @@
         </div>
       {:else if !hovered}
         <div class="compact-row">
-          <span>{timeStr}</span>
-          {#if camApps.length > 0}
-            <button type="button" class="pill-badge cam-badge" title={`Camera: ${camApps.join(", ")}`} onclick={() => openJump(2)}>
-              <Icon name="cam" size={10} />
-            </button>
-          {/if}
-          {#if micApps.length > 0}
-            <button type="button" class="pill-badge mic-badge" title={`Mic: ${micApps.join(", ")}`} onclick={() => openJump(2)}>
-              <Icon name="mic" size={10} />
-            </button>
-          {/if}
-          {#if screenShareApps.length > 0}
-            <button type="button" class="pill-badge share-badge" title={`Screen Share: ${screenShareApps.join(", ")}`} onclick={() => openJump(2)}>
-              <Icon name="screen" size={10} />
-            </button>
-          {/if}
-          {#if scratchpadCount > 0}
-            <button type="button" class="pill-badge scratch-badge" title={`Scratchpad: ${scratchpadCount} hidden`} onclick={() => openJump(2)}>
-              <Icon name="scratchpad" size={10} /> {scratchpadCount}
-            </button>
-          {/if}
-          {#if mediaPlaying}
-            <button type="button" class="pill-badge music-badge" onclick={() => openJump(0)}>
-              {#if mediaArt}
-                <img class="mini-art" src={mediaArt} alt="" />
-              {:else}
-                <Icon name="media" size={10} />
+          {#each pillItems as item (item.id)}
+            {#if item.mode !== "off"}
+              {#if item.id === "garuda"}
+                <button type="button" class="pill-badge garuda-badge" title="GarudaNotch" onclick={() => openJump("system")}>
+                  <GarudaLogo size={11} />
+                </button>
+              {:else if item.id === "clock"}
+                <span>{timeStr}</span>
+              {:else if item.id === "cpu"}
+                {@const isHigh = stats.cpu_percent >= 80}
+                {#if item.mode === "always" || isHigh}
+                  <button
+                    type="button"
+                    class="pill-badge stat-pill cpu-pill"
+                    class:high={isHigh}
+                    title={`CPU ${stats.cpu_percent}%`}
+                    onclick={() => openJump("system")}
+                  >
+                    <Icon name="cpu" size={10} />
+                    <span>{stats.cpu_percent}%</span>
+                  </button>
+                {/if}
+              {:else if item.id === "ram"}
+                {@const isHigh = stats.ram_percent >= 80}
+                {#if item.mode === "always" || isHigh}
+                  <button
+                    type="button"
+                    class="pill-badge stat-pill ram-pill"
+                    class:high={isHigh}
+                    title={`RAM ${stats.ram_percent}%`}
+                    onclick={() => openJump("system")}
+                  >
+                    <Icon name="ram" size={10} />
+                    <span>{stats.ram_percent}%</span>
+                  </button>
+                {/if}
+              {:else if item.id === "disk"}
+                {@const isHigh = stats.disk_percent >= 85}
+                {#if item.mode === "always" || isHigh}
+                  <button
+                    type="button"
+                    class="pill-badge stat-pill disk-pill"
+                    class:high={isHigh}
+                    title={`Storage ${stats.disk_percent}%`}
+                    onclick={() => openJump("system")}
+                  >
+                    <Icon name="storage" size={10} />
+                    <span>{stats.disk_percent}%</span>
+                  </button>
+                {/if}
+              {:else if item.id === "battery"}
+                {@const isCharging = stats.battery_status === "Charging"}
+                {@const isLow = stats.battery_percent <= 20 && !isCharging}
+                {#if item.mode === "always" || isCharging || isLow}
+                  <button
+                    type="button"
+                    class="pill-badge bat-badge"
+                    class:charging={isCharging}
+                    class:low={isLow}
+                    title={`Battery ${stats.battery_percent}% (${stats.battery_status})`}
+                    onclick={() => openJump("system")}
+                  >
+                    <Icon name="battery" size={10} />
+                    <span>{stats.battery_percent}%</span>
+                  </button>
+                {/if}
+              {:else if item.id === "privacy"}
+                {#if camApps.length > 0}
+                  <button type="button" class="pill-badge cam-badge" title={`Camera: ${camApps.join(", ")}`} onclick={() => openJump("privacy")}>
+                    <Icon name="cam" size={10} />
+                  </button>
+                {/if}
+                {#if micApps.length > 0}
+                  <button type="button" class="pill-badge mic-badge" title={`Mic: ${micApps.join(", ")}`} onclick={() => openJump("privacy")}>
+                    <Icon name="mic" size={10} />
+                  </button>
+                {/if}
+                {#if screenShareApps.length > 0}
+                  <button type="button" class="pill-badge share-badge" title={`Screen Share: ${screenShareApps.join(", ")}`} onclick={() => openJump("privacy")}>
+                    <Icon name="screen" size={10} />
+                  </button>
+                {/if}
+                {#if scratchpadCount > 0}
+                  <button type="button" class="pill-badge scratch-badge" title={`Scratchpad: ${scratchpadCount} hidden`} onclick={() => openJump("privacy")}>
+                    <Icon name="scratchpad" size={10} /> {scratchpadCount}
+                  </button>
+                {/if}
+                {#if item.mode === "always" && camApps.length === 0 && micApps.length === 0 && screenShareApps.length === 0 && scratchpadCount === 0}
+                  <button type="button" class="pill-badge idle-badge" title="Privacy Clear" onclick={() => openJump("privacy")}>
+                    <Icon name="privacy" size={10} />
+                  </button>
+                {/if}
+              {:else if item.id === "media"}
+                {#if mediaPlaying}
+                  <button type="button" class="pill-badge music-badge" onclick={() => openJump("system")}>
+                    {#if mediaArt}
+                      <img class="mini-art" src={mediaArt} alt="" />
+                    {:else}
+                      <Icon name="media" size={10} />
+                    {/if}
+                    <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+                  </button>
+                {:else if item.mode === "always"}
+                  <button type="button" class="pill-badge idle-badge" title="Media" onclick={() => openJump("system")}>
+                    <Icon name="media" size={10} />
+                  </button>
+                {/if}
+              {:else if item.id === "timer"}
+                {#if timerSeconds > 0}
+                  <span class="pill-badge timer-badge" class:pomo-focus={pomoPhase === "focus"} class:pomo-break={pomoPhase === "break"}>
+                    <Icon name="timer" size={10} /> {pomoPhase === "focus" ? "Focus " : pomoPhase === "break" ? "Break " : ""}{timerText}
+                  </span>
+                {:else if item.mode === "always"}
+                  <button type="button" class="pill-badge idle-badge" title="Timer" onclick={() => { openJump("system"); timerOpen = true; }}>
+                    <Icon name="timer" size={10} />
+                  </button>
+                {/if}
+              {:else if item.id === "dnd"}
+                {#if dnd}
+                  <button type="button" class="pill-badge dnd-badge" title="Do Not Disturb" onclick={() => openJump("notif")}>
+                    <Icon name="moon" size={10} />
+                  </button>
+                {:else if item.mode === "always"}
+                  <button type="button" class="pill-badge idle-badge" title="Do Not Disturb (Off)" onclick={() => openJump("notif")}>
+                    <Icon name="moon" size={10} />
+                  </button>
+                {/if}
+              {:else if item.id === "caffeine"}
+                {#if caffeine}
+                  <button type="button" class="pill-badge caf-badge" title="Caffeine Active" onclick={() => openJump("actions")}>
+                    <Icon name="caffeine" size={10} />
+                  </button>
+                {:else if item.mode === "always"}
+                  <button type="button" class="pill-badge idle-badge" title="Caffeine (Off)" onclick={() => openJump("actions")}>
+                    <Icon name="caffeine" size={10} />
+                  </button>
+                {/if}
+              {:else if item.id === "notif"}
+                {#if notifications.length > 0}
+                  <button type="button" class="pill-badge notif-badge" onclick={() => openJump("notif")}>
+                    <Icon name="bell" size={10} /> {notifications.length}
+                  </button>
+                {:else if item.mode === "always"}
+                  <button type="button" class="pill-badge idle-badge" title="No notifications" onclick={() => openJump("notif")}>
+                    <Icon name="bell" size={10} />
+                  </button>
+                {/if}
               {/if}
-              <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i></span>
-            </button>
-          {/if}
-          {#if timerSeconds > 0}
-            <span class="pill-badge timer-badge" class:pomo-focus={pomoPhase === "focus"} class:pomo-break={pomoPhase === "break"}>
-              <Icon name="timer" size={10} /> {pomoPhase === "focus" ? "Focus " : pomoPhase === "break" ? "Break " : ""}{timerText}
-            </span>
-          {/if}
-          {#if dnd}
-            <button type="button" class="pill-badge dnd-badge" title="Do Not Disturb" onclick={() => openJump(3)}>
-              <Icon name="moon" size={10} />
-            </button>
-          {/if}
-          {#if caffeine}
-            <button type="button" class="pill-badge caf-badge" title="Caffeine Active" onclick={() => openJump(1)}>
-              <Icon name="caffeine" size={10} />
-            </button>
-          {/if}
-          {#if notifications.length > 0}
-            <button type="button" class="pill-badge notif-badge" onclick={() => openJump(3)}>
-              <Icon name="bell" size={10} /> {notifications.length}
-            </button>
-          {/if}
+            {/if}
+          {/each}
         </div>
       {:else}
         <div class="dashboard">
           <CalendarCard
             items={agendaItems}
+            tabConfig={userSettings.left_tabs}
+            lang={userSettings.language}
             weatherEnabled={userSettings.weather_enabled}
             weatherCity={userSettings.weather_city}
             weatherLat={userSettings.weather_lat}
@@ -970,151 +1154,174 @@
               <div class="power-panel">
                 <div class="power-head">
                   <button class="back-link" onclick={() => { confirmPower = null; powerOpen = false; }}>
-                    <Icon name="back" size={12} /> Power Session
+                    <Icon name="back" size={12} /> {tr("power.title")}
                   </button>
                 </div>
                 <div class="power-grid">
                   <button class="power-card" onclick={() => runPowerAction("lock")}>
                     <Icon name="lock" size={15} color="#89b4fa" />
-                    <span>Lock</span>
+                    <span>{tr("power.lock")}</span>
                   </button>
                   <button class="power-card" onclick={() => runPowerAction("suspend")}>
                     <Icon name="moon" size={15} color="#cba6f7" />
-                    <span>Sleep</span>
+                    <span>{tr("power.sleep")}</span>
                   </button>
                   <button class="power-card warn" onclick={() => runPowerAction("reboot")}>
                     <Icon name="reboot" size={15} color="#fab387" />
-                    <span>{confirmPower === "reboot" ? "Confirm Reboot?" : "Reboot"}</span>
+                    <span>{confirmPower === "reboot" ? tr("power.confirmReboot") : tr("power.reboot")}</span>
                   </button>
                   <button class="power-card danger" onclick={() => runPowerAction("poweroff")}>
                     <Icon name="power" size={15} color="#f38ba8" />
-                    <span>{confirmPower === "poweroff" ? "Confirm Off?" : "Shut Down"}</span>
+                    <span>{confirmPower === "poweroff" ? tr("power.confirmOff") : tr("power.shutdown")}</span>
                   </button>
                 </div>
               </div>
             {:else}
               <nav class="tabs" onwheel={handleTabsWheel}>
-                <button class:active={sysTab === 0} onclick={() => (sysTab = 0)}>
-                  <Icon name="system" size={12} />{#if sysTab === 0}<span>System & Media</span>{/if}
-                </button>
-                <button class:active={sysTab === 1} onclick={() => (sysTab = 1)}>
-                  <Icon name="actions" size={12} />{#if sysTab === 1}<span>Action Center</span>{/if}
-                </button>
-                <button class:active={sysTab === 2} onclick={() => (sysTab = 2)}>
-                  <Icon name="privacy" size={12} />{#if sysTab === 2}<span>Privacy</span>{/if}
-                </button>
-                <button class:active={sysTab === 3} onclick={() => (sysTab = 3)}>
-                  <Icon name="bell" size={12} />{#if sysTab === 3}<span>Notifications</span>{/if}{#if notifications.length > 0}<span class="tab-count">{notifications.length}</span>{/if}
-                </button>
-                <button class:active={sysTab === 4} onclick={() => (sysTab = 4)}>
-                  <Icon name="shelf" size={12} />{#if sysTab === 4}<span>Shelf</span>{/if}{#if shelfItems.length > 0}<span class="tab-count shelf-cnt">{shelfItems.length}</span>{/if}
-                </button>
+                {#each visibleRightTabs as tab (tab.id)}
+                  {#if tab.id === "system"}
+                    <button class:active={sysTabId === "system"} onclick={() => (sysTabId = "system")}>
+                      <Icon name="system" size={12} />{#if sysTabId === "system"}<span>{tr("tab.system")}</span>{/if}
+                    </button>
+                  {:else if tab.id === "notif"}
+                    <button class:active={sysTabId === "notif"} onclick={() => (sysTabId = "notif")}>
+                      <Icon name="bell" size={12} />{#if sysTabId === "notif"}<span>{tr("tab.notif")}</span>{/if}{#if notifications.length > 0}<span class="tab-count">{notifications.length}</span>{/if}
+                    </button>
+                  {:else if tab.id === "actions"}
+                    <button class:active={sysTabId === "actions"} onclick={() => (sysTabId = "actions")}>
+                      <Icon name="actions" size={12} />{#if sysTabId === "actions"}<span>{tr("tab.actions")}</span>{/if}
+                    </button>
+                  {:else if tab.id === "privacy"}
+                    <button class:active={sysTabId === "privacy"} onclick={() => (sysTabId = "privacy")}>
+                      <Icon name="privacy" size={12} />{#if sysTabId === "privacy"}<span>{tr("tab.privacy")}</span>{/if}
+                    </button>
+                  {:else if tab.id === "shelf"}
+                    <button class:active={sysTabId === "shelf"} onclick={() => (sysTabId = "shelf")}>
+                      <Icon name="shelf" size={12} />{#if sysTabId === "shelf"}<span>{tr("tab.shelf")}</span>{/if}{#if shelfItems.length > 0}<span class="tab-count shelf-cnt">{shelfItems.length}</span>{/if}
+                    </button>
+                  {:else if tab.id === "tools"}
+                    <button class:active={sysTabId === "tools"} onclick={() => (sysTabId = "tools")}>
+                      <Icon name="tools" size={12} />{#if sysTabId === "tools"}<span>{tr("tab.tools")}</span>{/if}
+                    </button>
+                  {/if}
+                {/each}
               </nav>
 
               <div class="carousel-viewport">
-                <div class="carousel-track" style:transform={`translateX(-${sysTab * 20}%)`}>
-                  <div class="slide">
-                    <SystemTab
-                      cpuPercent={stats.cpu_percent}
-                      cpuTemp={stats.cpu_temp}
-                      cpuName={stats.cpu_name}
-                      ramText={`${stats.ram_used_gb.toFixed(1)}/${stats.ram_total_gb.toFixed(0)}G (${stats.ram_percent}%)`}
-                      diskText={`${stats.disk_used_gb.toFixed(0)}/${stats.disk_total_gb.toFixed(0)}G (${stats.disk_percent}%)`}
-                      {wifiSsid}
-                      netSpeed={stats.net_speed}
-                      {btOn}
-                      {btDevice}
-                      {volume}
-                      {muted}
-                      {brightness}
-                      {mediaTitle}
-                      {mediaArtist}
-                      {mediaArt}
-                      {mediaPlaying}
-                      {mediaProgress}
-                      batteryPercent={stats.battery_percent}
-                      batteryStatus={stats.battery_status}
-                      {powerProfile}
-                      onToggleMute={() => { muted = !muted; void safeInvoke("toggle_mute"); }}
-                      onVolumeChange={(v) => { volume = v; void safeInvoke("set_volume", { volume: v }); }}
-                      onBrightnessChange={(b) => { const safe = Math.max(5, b); brightness = safe; void safeInvoke("set_brightness", { brightness: safe }); }}
-                      onCyclePower={() => void cyclePower()}
-                      onToggleBt={() => { const next = !btOn; btOn = next; void safeInvoke("toggle_bluetooth", { enable: next }); }}
-                      onMediaPlayPause={() => { mediaPlaying = !mediaPlaying; void safeInvoke("media_action", { action: "play-pause" }); }}
-                      onMediaPrev={() => { mediaProgress = 0; void safeInvoke("media_action", { action: "prev" }); }}
-                      onMediaNext={() => { mediaProgress = 0; void safeInvoke("media_action", { action: "next" }); }}
-                      onSeek={(r) => { mediaProgress = r; void safeInvoke("media_seek", { ratio: r }); }}
-                      onRefresh={() => void refreshStats()}
-                    />
-                  </div>
-                  <div class="slide">
-                    <ActionsTab
-                      {powerProfile}
-                      {caffeine}
-                      {darkMode}
-                      {dnd}
-                      onCyclePower={() => void cyclePower()}
-                      onToggleCaffeine={async () => {
-                        const next = await safeInvoke<boolean>("toggle_caffeine");
-                        caffeine = next ?? !caffeine;
-                      }}
-                      onToggleDark={() => { darkMode = !darkMode; void safeInvoke("toggle_dark_mode", { dark: darkMode }); }}
-                      onToggleDnd={() => patchSettings({ dnd: !dnd })}
-                      onOpenSettings={openSettings}
-                      onActionToast={async (msg) => {
-                        if (msg.startsWith("Screenshot")) {
-                          dropCooldownUntil = Date.now() + 1800;
-                          await setExpanded(false);
-                          await new Promise((r) => setTimeout(r, 190));
-                          await safeInvoke("take_screenshot");
-                          showBanner("Screenshot Saved!", 1800, "clip", "#94e2d5");
-                          return;
-                        }
-                        dropCooldownUntil = Date.now() + 1600;
-                        void setExpanded(false);
-                        showBanner(msg, 1600);
-                      }}
-                    />
-                  </div>
-                  <div class="slide">
-                    <PrivacyTab {micApps} {camApps} {screenShareApps} {scratchpadCount} />
-                  </div>
-                  <div class="slide">
-                    <NotificationsPage
-                      items={notifications}
-                      {dnd}
-                      onToggleDnd={() => patchSettings({ dnd: !dnd })}
-                      onOpenSettings={openSettings}
-                      onClearAll={() => (notifications = [])}
-                      onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
-                      onActivate={(item) => {
-                        notifications = notifications.filter((n) => n.id !== item.id);
-                        void setExpanded(false);
-                        void safeInvoke("focus_app_window", { app: item.app });
-                      }}
-                    />
-                  </div>
-                  <div class="slide">
-                    <ShelfTab
-                      items={shelfItems}
-                      onCopyItem={async (item) => {
-                        if (inTauri) {
-                          if (item.kind === "file" || (item.kind === "image" && !item.payload.startsWith("data:"))) {
-                            await safeInvoke("copy_clipboard_path", { path: item.payload });
-                          } else {
-                            await safeInvoke("copy_clipboard_text", { text: item.payload });
-                          }
-                        } else {
-                          await navigator.clipboard?.writeText(item.payload).catch(() => {});
-                        }
-                        dropCooldownUntil = Date.now() + 1400;
-                        void setExpanded(false);
-                        showBanner(item.kind === "image" ? "Image Copied!" : "Copied!", 1500, "clip", "#a6e3a1");
-                      }}
-                      onRemove={(id) => persistShelf(shelfItems.filter((s) => s.id !== id))}
-                      onClear={() => persistShelf([])}
-                    />
-                  </div>
+                <div
+                  class="carousel-track"
+                  style:width={`${visibleRightTabs.length * 100}%`}
+                  style:transform={`translateX(-${sysTabIdx * (100 / visibleRightTabs.length)}%)`}
+                >
+                  {#each visibleRightTabs as tab (tab.id)}
+                    <div class="slide" style:width={`calc(100% / ${visibleRightTabs.length})`}>
+                      {#if tab.id === "system"}
+                        <SystemTab
+                          cpuPercent={stats.cpu_percent}
+                          cpuTemp={stats.cpu_temp}
+                          cpuName={stats.cpu_name}
+                          ramText={`${stats.ram_used_gb.toFixed(1)}/${stats.ram_total_gb.toFixed(0)}G (${stats.ram_percent}%)`}
+                          diskText={`${stats.disk_used_gb.toFixed(0)}/${stats.disk_total_gb.toFixed(0)}G (${stats.disk_percent}%)`}
+                          {wifiSsid}
+                          netSpeed={stats.net_speed}
+                          {btOn}
+                          {btDevice}
+                          {volume}
+                          {muted}
+                          {brightness}
+                          {mediaTitle}
+                          {mediaArtist}
+                          {mediaArt}
+                          {mediaPlaying}
+                          {mediaProgress}
+                          batteryPercent={stats.battery_percent}
+                          batteryStatus={stats.battery_status}
+                          {powerProfile}
+                          onToggleMute={() => { muted = !muted; void safeInvoke("toggle_mute"); }}
+                          onVolumeChange={(v) => { volume = v; void safeInvoke("set_volume", { volume: v }); }}
+                          onBrightnessChange={(b) => { const safe = Math.max(5, b); brightness = safe; void safeInvoke("set_brightness", { brightness: safe }); }}
+                          onCyclePower={() => void cyclePower()}
+                          onToggleBt={() => { const next = !btOn; btOn = next; void safeInvoke("toggle_bluetooth", { enable: next }); }}
+                          onMediaPlayPause={() => { mediaPlaying = !mediaPlaying; void safeInvoke("media_action", { action: "play-pause" }); }}
+                          onMediaPrev={() => { mediaProgress = 0; void safeInvoke("media_action", { action: "prev" }); }}
+                          onMediaNext={() => { mediaProgress = 0; void safeInvoke("media_action", { action: "next" }); }}
+                          onSeek={(r) => { mediaProgress = r; void safeInvoke("media_seek", { ratio: r }); }}
+                          onRefresh={() => void refreshStats()}
+                        />
+                      {:else if tab.id === "notif"}
+                        <NotificationsPage
+                          items={notifications}
+                          {dnd}
+                          onToggleDnd={() => patchSettings({ dnd: !dnd })}
+                          onOpenSettings={openSettings}
+                          onClearAll={() => (notifications = [])}
+                          onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
+                          onActivate={(item) => {
+                            notifications = notifications.filter((n) => n.id !== item.id);
+                            void setExpanded(false);
+                            void safeInvoke("focus_app_window", { app: item.app });
+                          }}
+                        />
+                      {:else if tab.id === "actions"}
+                        <ActionsTab
+                          {powerProfile}
+                          {caffeine}
+                          {darkMode}
+                          {dnd}
+                          onCyclePower={() => void cyclePower()}
+                          onToggleCaffeine={async () => {
+                            const next = await safeInvoke<boolean>("toggle_caffeine");
+                            caffeine = next ?? !caffeine;
+                          }}
+                          onToggleDark={() => { darkMode = !darkMode; void safeInvoke("toggle_dark_mode", { dark: darkMode }); }}
+                          onToggleDnd={() => patchSettings({ dnd: !dnd })}
+                          onOpenSettings={openSettings}
+                          onActionToast={async (msg) => {
+                            if (msg.startsWith("Screenshot")) {
+                              dropCooldownUntil = Date.now() + 1800;
+                              await setExpanded(false);
+                              await new Promise((r) => setTimeout(r, 190));
+                              await safeInvoke("take_screenshot");
+                              showBanner("Screenshot Saved!", 1800, "clip", "#94e2d5");
+                              return;
+                            }
+                            dropCooldownUntil = Date.now() + 1600;
+                            void setExpanded(false);
+                            showBanner(msg, 1600);
+                          }}
+                        />
+                      {:else if tab.id === "privacy"}
+                        <PrivacyTab {micApps} {camApps} {screenShareApps} {scratchpadCount} />
+                      {:else if tab.id === "shelf"}
+                        <ShelfTab
+                          items={shelfItems}
+                          onCopyItem={async (item) => {
+                            if (inTauri) {
+                              if (item.kind === "file" || (item.kind === "image" && !item.payload.startsWith("data:"))) {
+                                await safeInvoke("copy_clipboard_path", { path: item.payload });
+                              } else {
+                                await safeInvoke("copy_clipboard_text", { text: item.payload });
+                              }
+                            } else {
+                              await navigator.clipboard?.writeText(item.payload).catch(() => {});
+                            }
+                            dropCooldownUntil = Date.now() + 1400;
+                            void setExpanded(false);
+                            showBanner(item.kind === "image" ? "Image Copied!" : "Copied!", 1500, "clip", "#a6e3a1");
+                          }}
+                          onRemove={(id) => persistShelf(shelfItems.filter((s) => s.id !== id))}
+                          onClear={() => persistShelf([])}
+                        />
+                      {:else if tab.id === "tools"}
+                        <ToolsTab
+                          {wifiSsid}
+                          netSpeed={stats.net_speed}
+                          lang={userSettings.language}
+                          onToast={(msg) => showBanner(msg, 1500, "tools", "#94e2d5")}
+                        />
+                      {/if}
+                    </div>
+                  {/each}
                 </div>
               </div>
             {/if}
@@ -1197,6 +1404,16 @@
   .dnd-badge { background: rgba(243, 139, 168, 0.18); border: 1px solid rgba(243, 139, 168, 0.35); color: #f38ba8; padding: 1px 5px; }
   .caf-badge { background: rgba(203, 166, 247, 0.18); border: 1px solid rgba(203, 166, 247, 0.35); color: #cba6f7; padding: 1px 5px; }
   .notif-badge { background: rgba(249, 226, 175, 0.16); border: 1px solid rgba(249, 226, 175, 0.28); color: #f9e2af; }
+  .garuda-badge { background: transparent; border: none; padding: 0 2px; }
+  .idle-badge { background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.12); color: #9e9689; padding: 1px 5px; }
+  .bat-badge { background: rgba(255, 255, 255, 0.1); border: 1px solid rgba(255, 255, 255, 0.14); color: #eae2d4; padding: 1px 6px; font-variant-numeric: tabular-nums; }
+  .bat-badge.charging { background: rgba(166, 227, 161, 0.18); border-color: rgba(166, 227, 161, 0.35); color: #a6e3a1; }
+  .bat-badge.low { background: rgba(243, 139, 168, 0.2); border-color: rgba(243, 139, 168, 0.4); color: #f38ba8; }
+  .stat-pill { padding: 1px 6px; font-variant-numeric: tabular-nums; }
+  .cpu-pill { background: rgba(137, 180, 250, 0.14); border: 1px solid rgba(137, 180, 250, 0.28); color: #89b4fa; }
+  .ram-pill { background: rgba(203, 166, 247, 0.14); border: 1px solid rgba(203, 166, 247, 0.28); color: #cba6f7; }
+  .disk-pill { background: rgba(250, 179, 135, 0.14); border: 1px solid rgba(250, 179, 135, 0.28); color: #fab387; }
+  .stat-pill.high { background: rgba(243, 139, 168, 0.2); border-color: rgba(243, 139, 168, 0.4); color: #f38ba8; }
 
   .dashboard { width: 616px; height: 274px; display: flex; gap: 10px; padding: 4px 0 6px; animation: panelIn 180ms cubic-bezier(0.22, 1, 0.36, 1); }
 
@@ -1238,14 +1455,26 @@
   .power-card.warn { color: #fab387; }
   .power-card.danger { color: #f38ba8; }
 
-  .tabs { display: flex; align-items: center; gap: 3px; }
-  .tabs button { display: flex; align-items: center; gap: 5px; background: transparent; border: none; color: #9e9689; padding: 4px 7px; border-radius: 999px; cursor: pointer; font: inherit; font-size: 11px; transition: background 140ms, color 140ms, padding 140ms; }
-  .tabs button:hover { background: rgba(255, 255, 255, 0.1); }
-  .tabs button.active { background: rgba(199, 197, 211, 0.22); color: #c7c5d3; font-weight: 700; padding: 4px 10px; }
+  .tabs {
+    display: flex; align-items: center; gap: 3px;
+    padding: 3px; border-radius: 10px;
+    background: rgba(0, 0, 0, 0.34); border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .tabs button {
+    display: flex; align-items: center; justify-content: center; gap: 5px;
+    background: transparent; border: none; color: #9e9689;
+    padding: 4px 8px; border-radius: 7px; cursor: pointer; font: inherit; font-size: 10.5px;
+    transition: background 140ms, color 140ms, padding 140ms, box-shadow 140ms;
+  }
+  .tabs button:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; }
+  .tabs button.active {
+    background: rgba(255, 255, 255, 0.14); color: #eae2d4; font-weight: 700; padding: 4px 10px;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.12);
+  }
   .tab-count { background: rgba(249, 226, 175, 0.2); color: #f9e2af; font-size: 9px; padding: 0 5px; border-radius: 999px; line-height: 14px; }
   .tab-count.shelf-cnt { background: rgba(137, 180, 250, 0.2); color: #89b4fa; }
 
   .carousel-viewport { flex: 1; overflow: hidden; min-width: 0; }
-  .carousel-track { display: flex; width: 500%; height: 100%; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
-  .slide { width: 20%; height: 100%; min-width: 0; flex-shrink: 0; overflow-y: auto; overflow-x: hidden; }
+  .carousel-track { display: flex; width: 600%; height: 100%; transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1); }
+  .slide { width: calc(100% / 6); height: 100%; min-width: 0; flex-shrink: 0; overflow-y: auto; overflow-x: hidden; }
 </style>
