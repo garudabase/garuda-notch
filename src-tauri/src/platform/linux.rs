@@ -8,6 +8,7 @@ use tauri::{Emitter, WebviewWindow};
 const LAYER_TOP: c_int = 2;
 const EDGE_TOP: c_int = 2;
 const KEYBOARD_NONE: c_int = 0;
+const KEYBOARD_EXCLUSIVE: c_int = 1;
 const KEYBOARD_ON_DEMAND: c_int = 2;
 
 extern "C" {
@@ -73,17 +74,27 @@ pub fn apply_native_hints(window: &WebviewWindow) {
     }
 }
 
-/// Updates Wayland input pass-through region and on-demand keyboard focus without resizing.
-pub fn set_input_expanded(window: &WebviewWindow, expanded: bool) {
+/// Updates Wayland input pass-through region and keyboard focus mode without resizing.
+pub fn set_input_expanded(window: &WebviewWindow, expanded: bool, exclusive: bool) {
     if let Ok(gtk_win) = window.gtk_window() {
         let win: &gtk::Window = gtk_win.upcast_ref();
         apply_input_region(win, expanded);
         let stash = ToGlibPtr::<*mut gtk::ffi::GtkWindow>::to_glib_none(win);
         let ptr: *mut c_void = stash.0 as *mut c_void;
+        let mode = if !expanded {
+            KEYBOARD_NONE
+        } else if exclusive {
+            KEYBOARD_EXCLUSIVE
+        } else {
+            KEYBOARD_ON_DEMAND
+        };
         unsafe {
             if gtk_layer_is_supported() != 0 {
-                gtk_layer_set_keyboard_mode(ptr, if expanded { KEYBOARD_ON_DEMAND } else { KEYBOARD_NONE });
+                gtk_layer_set_keyboard_mode(ptr, mode);
             }
+        }
+        if expanded && exclusive {
+            let _ = window.set_focus();
         }
     }
 }

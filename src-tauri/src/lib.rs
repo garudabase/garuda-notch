@@ -755,9 +755,9 @@ async fn toggle_bt_device(mac: String, connect: bool) -> Result<String, String> 
 }
 
 #[tauri::command]
-fn set_notch_expanded(app: tauri::AppHandle, expanded: bool) {
+fn set_notch_expanded(app: tauri::AppHandle, expanded: bool, exclusive: Option<bool>) {
     if let Some(window) = app.get_webview_window("notch") {
-        platform::set_expanded(&window, expanded);
+        platform::set_expanded(&window, expanded, exclusive.unwrap_or(false));
     }
 }
 

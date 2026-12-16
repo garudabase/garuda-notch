@@ -41,19 +41,20 @@ pub fn configure_notch_window(window: &WebviewWindow) {
     let _ = window.set_always_on_top(true);
     let _ = window.set_skip_taskbar(true);
     #[cfg(target_os = "linux")]
-    linux::set_input_expanded(window, false);
+    linux::set_input_expanded(window, false, false);
     #[cfg(not(target_os = "linux"))]
     resize_and_center(window, COMPACT_WIDTH, COMPACT_HEIGHT);
     let _ = window.show();
 }
 
 /// Updates expanded/compact window geometry (or input region on Linux layer-shell).
-pub fn set_expanded(window: &WebviewWindow, expanded: bool) {
+pub fn set_expanded(window: &WebviewWindow, expanded: bool, exclusive: bool) {
     #[cfg(target_os = "linux")]
-    linux::set_input_expanded(window, expanded);
+    linux::set_input_expanded(window, expanded, exclusive);
 
     #[cfg(not(target_os = "linux"))]
     {
+        let _ = exclusive;
         let (w, h) = if expanded {
             (EXPANDED_WIDTH, EXPANDED_HEIGHT)
         } else {

@@ -457,8 +457,8 @@
     }
   }
 
-  async function setExpanded(next: boolean) {
-    if (hovered === next) return;
+  async function setExpanded(next: boolean, exclusive = false) {
+    if (hovered === next && !exclusive) return;
     hovered = next;
     if (!next) {
       powerOpen = false;
@@ -466,7 +466,7 @@
       confirmPower = null;
     }
     try {
-      await invoke("set_notch_expanded", { expanded: next });
+      await invoke("set_notch_expanded", { expanded: next, exclusive });
     } catch {}
   }
 
@@ -887,7 +887,7 @@
             if (enterTimer) clearTimeout(enterTimer);
             if (leaveTimer) clearTimeout(leaveTimer);
             bannerText = "";
-            void setExpanded(true);
+            void setExpanded(true, true);
           }
         })
       : null;
