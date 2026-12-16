@@ -4,11 +4,14 @@
 
   interface Props {
     seconds: number;
+    totalSeconds?: number;
     running: boolean;
     pomoPhase: "focus" | "break" | null;
     autoDnd: boolean;
+    soundEnabled?: boolean;
     lang?: Lang;
     onToggleAutoDnd: () => void;
+    onToggleSound?: () => void;
     onStart: (mins: number, phase?: "focus" | "break" | null) => void;
     onTogglePause: () => void;
     onReset: () => void;
@@ -16,10 +19,15 @@
   }
 
   let {
-    seconds, running, pomoPhase, autoDnd, lang = "en",
-    onToggleAutoDnd, onStart, onTogglePause, onReset, onClose,
+    seconds, totalSeconds = 0, running, pomoPhase, autoDnd, soundEnabled = true, lang = "en",
+    onToggleAutoDnd, onToggleSound, onStart, onTogglePause, onReset, onClose,
   }: Props = $props();
   const tr = (k: I18nKey) => t(lang, k);
+  const progressPct = $derived(
+    totalSeconds > 0 && seconds > 0
+      ? Math.min(100, Math.max(0, ((totalSeconds - seconds) / totalSeconds) * 100))
+      : 0,
+  );
 
   const PRESETS = [1, 5, 15, 25, 45];
   let customMins = $state(10);
@@ -56,7 +64,20 @@
 <div class="timer-panel">
   <div class="head">
     <button class="back-link" onclick={onClose}><Icon name="back" size={12} /> {tr("timer.title")}</button>
-    <span class="status-pill" class:active={running} class:focus={pomoPhase === "focus"} class:brk={pomoPhase === "break"}>{statusLabel}</span>
+    <div class="head-right">
+      {#if onToggleSound}
+        <button
+          type="button"
+          class="sound-btn"
+          class:on={soundEnabled}
+          onclick={onToggleSound}
+          title={soundEnabled ? "Chime sound ON" : "Chime sound OFF"}
+        >
+          <Icon name={soundEnabled ? "volHigh" : "volMute"} size={10} />
+        </button>
+      {/if}
+      <span class="status-pill" class:active={running} class:focus={pomoPhase === "focus"} class:brk={pomoPhase === "break"}>{statusLabel}</span>
+    </div>
   </div>
 
   <div class="clock-card">
@@ -70,6 +91,16 @@
       <span class="unit">m</span>
       <button class="start-btn" type="submit">{tr("timer.start")}</button>
     </form>
+    {#if seconds > 0 && totalSeconds > 0}
+      <div class="clock-prog">
+        <div
+          class="clock-prog-fill"
+          class:focus={pomoPhase === "focus"}
+          class:brk={pomoPhase === "break"}
+          style:width={`${progressPct}%`}
+        ></div>
+      </div>
+    {/if}
   </div>
 
   <div class="pomo-row">
@@ -103,6 +134,13 @@
   .timer-panel { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; animation: fadeIn 140ms ease-out; }
   @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
   .head { display: flex; justify-content: space-between; align-items: center; }
+  .head-right { display: inline-flex; align-items: center; gap: 5px; }
+  .sound-btn {
+    width: 22px; height: 20px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.06); color: #7a7368; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .sound-btn.on { color: #a6e3a1; border-color: rgba(166, 227, 161, 0.3); background: rgba(166, 227, 161, 0.12); }
   .back-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
   .status-pill { font-size: 9px; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(255, 255, 255, 0.08); color: #9e9689; }
   .status-pill.active { background: rgba(137, 180, 250, 0.18); color: #89b4fa; }
@@ -110,10 +148,20 @@
   .status-pill.brk { background: rgba(166, 227, 161, 0.18); color: #a6e3a1; }
 
   .clock-card {
+    position: relative; overflow: hidden;
     display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 9px 12px; border-radius: 11px;
+    padding: 9px 12px 11px; border-radius: 11px;
     background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1);
   }
+  .clock-prog {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 3px;
+    background: rgba(255, 255, 255, 0.08);
+  }
+  .clock-prog-fill {
+    height: 100%; background: var(--accent, #89b4fa); transition: width 450ms linear;
+  }
+  .clock-prog-fill.focus { background: #cba6f7; }
+  .clock-prog-fill.brk { background: #a6e3a1; }
   .big-clock { font-size: 24px; font-weight: 700; letter-spacing: 1px; font-variant-numeric: tabular-nums; color: #7a7368; }
   .big-clock.active { color: #89b4fa; }
   .big-clock.focus { color: #cba6f7; }

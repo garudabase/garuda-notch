@@ -151,6 +151,23 @@ pub struct FileEntry {
     pub is_dir: bool,
 }
 
+#[derive(Serialize, Clone)]
+pub struct SystemThemePalette {
+    pub source: String,
+    pub primary: String,
+    pub secondary: String,
+    pub surface: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+pub struct SnippetItem {
+    pub id: String,
+    pub title: String,
+    pub content: String,
+    #[serde(default)]
+    pub tags: String,
+}
+
 #[derive(Serialize, Deserialize, Clone)]
 pub struct PillItemConfig {
     pub id: String,
@@ -169,6 +186,8 @@ pub struct UserSettings {
     pub language: String,
     pub notch_placement: String,
     pub notch_style: String,
+    pub accent_sync: bool,
+    pub accent_color: String,
     pub dnd: bool,
     pub anim_speed: String,
     pub notch_scale: String,
@@ -199,6 +218,7 @@ pub struct UserSettings {
     pub launcher_actions: bool,
     pub launcher_terminal: bool,
     pub launcher_web: bool,
+    pub launcher_snippets: bool,
 }
 
 impl Default for UserSettings {
@@ -207,6 +227,8 @@ impl Default for UserSettings {
             language: "en".to_string(),
             notch_placement: "docked".to_string(),
             notch_style: "black".to_string(),
+            accent_sync: true,
+            accent_color: "#89b4fa".to_string(),
             dnd: false,
             anim_speed: "balanced".to_string(),
             notch_scale: "standard".to_string(),
@@ -237,6 +259,7 @@ impl Default for UserSettings {
             launcher_actions: true,
             launcher_terminal: true,
             launcher_web: true,
+            launcher_snippets: true,
         }
     }
 }

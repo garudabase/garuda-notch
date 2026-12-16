@@ -16,6 +16,7 @@
     type PillItemId,
     type PillMode,
     type RightTabId,
+    type SystemThemePalette,
     type TabItemConfig,
     type UserSettings,
   } from "../ipc";
@@ -263,10 +264,19 @@
     );
   }
 
+  const ACCENT_SWATCHES = ["#89b4fa", "#cba6f7", "#a6e3a1", "#fab387", "#f38ba8", "#94e2d5", "#f9e2af", "#f59e0b"];
+  let sysTheme = $state<SystemThemePalette>({ source: "Default", primary: "#89b4fa", secondary: "#cba6f7", surface: "#111217" });
+
+  async function refreshSystemTheme() {
+    const res = await safeInvoke<SystemThemePalette>("get_system_theme");
+    if (res) sysTheme = res;
+  }
+
   onMount(() => {
     void safeInvoke<string[]>("list_monitors").then((list) => {
       if (list && list.length > 0) monitors = list;
     });
+    void refreshSystemTheme();
   });
 </script>
 
@@ -348,6 +358,40 @@
               </div>
             </button>
           </div>
+
+          <div class="group-label">{settings.language === "id" ? "Warna Aksen & Sinkronisasi Tema" : "Accent Color & Dynamic Theme Sync"}</div>
+          <label class="toggle-row">
+            <span>
+              {settings.language === "id" ? "Auto Sync (Matugen / Pywal / Noctalia)" : "Auto Sync (Matugen / Pywal / Noctalia)"}
+            </span>
+            <input
+              type="checkbox"
+              checked={settings.accent_sync !== false}
+              onchange={(e) => patch({ accent_sync: e.currentTarget.checked })}
+            />
+          </label>
+          {#if settings.accent_sync !== false}
+            <div class="theme-sync-bar">
+              <span class="theme-dot" style:background={sysTheme.primary}></span>
+              <span class="theme-info">{sysTheme.source} · <strong>{sysTheme.primary.toUpperCase()}</strong></span>
+              <button type="button" class="reset-btn" onclick={() => void refreshSystemTheme()}>
+                {settings.language === "id" ? "Segarkan" : "Refresh"}
+              </button>
+            </div>
+          {:else}
+            <div class="swatch-row">
+              {#each ACCENT_SWATCHES as hex (hex)}
+                <button
+                  type="button"
+                  class="accent-dot"
+                  class:active={(settings.accent_color || "#89b4fa").toLowerCase() === hex}
+                  style:background={hex}
+                  aria-label={`Accent ${hex}`}
+                  onclick={() => patch({ accent_color: hex })}
+                ></button>
+              {/each}
+            </div>
+          {/if}
 
           <div class="group-label">{tr("appearance.anim")}</div>
           <div class="seg-track">
@@ -629,6 +673,10 @@
           <label class="toggle-row">
             <span>{settings.language === "id" ? "Pencarian Web & URL (g query, https://...)" : "Web Search & URLs (g query, https://...)"}</span>
             <input type="checkbox" checked={settings.launcher_web !== false} onchange={(e) => patch({ launcher_web: e.currentTarget.checked })} />
+          </label>
+          <label class="toggle-row">
+            <span>{settings.language === "id" ? "Snippets / Command Vault (;docker, ;git, ...)" : "Snippets / Command Vault (;docker, ;git, ...)"}</span>
+            <input type="checkbox" checked={settings.launcher_snippets !== false} onchange={(e) => patch({ launcher_snippets: e.currentTarget.checked })} />
           </label>
 
         {:else if activeTab === "behavior"}
@@ -959,4 +1007,18 @@
   }
   .mode-seg button.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
   .mode-seg button.active.off { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
+  .theme-sync-bar {
+    display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 8px;
+    background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .theme-dot { width: 14px; height: 14px; border-radius: 50%; flex-shrink: 0; border: 1px solid rgba(255, 255, 255, 0.28); }
+  .theme-info { flex: 1; font-size: 10px; color: #c3c7cf; }
+  .theme-info strong { color: #eae2d4; font-family: monospace; }
+  .swatch-row { display: flex; align-items: center; gap: 8px; padding: 4px 2px; }
+  .accent-dot {
+    width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; cursor: pointer;
+    transition: transform 120ms, border-color 120ms;
+  }
+  .accent-dot:hover { transform: scale(1.12); }
+  .accent-dot.active { border-color: #ffffff; transform: scale(1.12); }
 </style>

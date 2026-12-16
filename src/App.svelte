@@ -17,6 +17,7 @@
     type NotifPayload,
     type RightTabId,
     type SystemStats,
+    type SystemThemePalette,
     type UserSettings,
     type WatchEvent,
     type WorkspaceInfo,
@@ -158,6 +159,74 @@
   let screenShareApps = $state<string[]>([]);
   let scratchpadCount = $state(0);
   let timerSeconds = $state(0);
+  let timerTotalSeconds = $state(0);
+  let timerSoundEnabled = $state(
+    (() => {
+      try {
+        return localStorage.getItem("garuda-notch-timer-sound") !== "0";
+      } catch {
+        return true;
+      }
+    })(),
+  );
+  let sysTheme = $state<SystemThemePalette>({ source: "Default", primary: "#89b4fa", secondary: "#cba6f7", surface: "#111217" });
+  const activeAccent = $derived(
+    userSettings.accent_sync !== false
+      ? sysTheme.primary || "#89b4fa"
+      : userSettings.accent_color || "#89b4fa",
+  );
+  const timerProgressPct = $derived(
+    timerTotalSeconds > 0 && timerSeconds > 0
+      ? Math.min(100, Math.max(0, ((timerTotalSeconds - timerSeconds) / timerTotalSeconds) * 100))
+      : 0,
+  );
+
+  function hexToRgbTuple(hex: string): string {
+    const clean = hex.replace("#", "").trim();
+    const full = clean.length === 3 ? clean.split("").map((c) => c + c).join("") : clean;
+    if (full.length !== 6) return "137, 180, 250";
+    const n = parseInt(full, 16);
+    if (!Number.isFinite(n)) return "137, 180, 250";
+    return `${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}`;
+  }
+
+  $effect(() => {
+    const hex = activeAccent;
+    document.documentElement.style.setProperty("--accent", hex);
+    document.documentElement.style.setProperty("--accent-rgb", hexToRgbTuple(hex));
+  });
+
+  function playTimerChime() {
+    if (!timerSoundEnabled) return;
+    try {
+      const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const now = ctx.currentTime;
+      [1046.5, 1318.5].forEach((freq, idx) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(freq, now + idx * 0.16);
+        gain.gain.setValueAtTime(0.001, now + idx * 0.16);
+        gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.16 + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.16 + 0.45);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now + idx * 0.16);
+        osc.stop(now + idx * 0.16 + 0.48);
+      });
+      setTimeout(() => void ctx.close().catch(() => {}), 900);
+    } catch {}
+  }
+
+  function toggleTimerSound() {
+    timerSoundEnabled = !timerSoundEnabled;
+    try {
+      localStorage.setItem("garuda-notch-timer-sound", timerSoundEnabled ? "1" : "0");
+    } catch {}
+    if (timerSoundEnabled) playTimerChime();
+  }
   let notifications = $state<NotifItem[]>([]);
   let agendaItems = $state<AgendaItem[]>([]);
   let shelfItems = $state<ShelfItem[]>([]);
@@ -689,6 +758,7 @@
     }
     pomoPhase = phase;
     timerSeconds = mins * 60;
+    timerTotalSeconds = mins * 60;
     timerRunning = true;
     timerOpen = false;
   }
@@ -729,6 +799,7 @@
     }
     pomoPhase = null;
     timerSeconds = 0;
+    timerTotalSeconds = 0;
     timerRunning = false;
   }
 
@@ -961,10 +1032,10 @@
     document.addEventListener("mouseleave", handleMouseLeave);
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("contextmenu", onContextMenu);
-    window.addEventListener("wheel", onBlockZoomWheel, { passive: false });
-    window.addEventListener("keydown", onBlockZoomKey, { passive: false });
-    window.addEventListener("gesturestart", onBlockGesture);
-    window.addEventListener("gesturechange", onBlockGesture);
+    window.addEventListener("wheel", onBlockZoomWheel, { passive: false, capture: true });
+    window.addEventListener("keydown", onBlockZoomKey, { passive: false, capture: true });
+    window.addEventListener("gesturestart", onBlockGesture, { passive: false, capture: true });
+    window.addEventListener("gesturechange", onBlockGesture, { passive: false, capture: true });
     window.addEventListener("error", onWinError);
     window.addEventListener("unhandledrejection", onUnhandledRej);
     window.addEventListener("blur", forceCollapse);
@@ -1041,6 +1112,8 @@
         timerSeconds--;
         if (timerSeconds === 0) {
           timerRunning = false;
+          timerTotalSeconds = 0;
+          playTimerChime();
           const finishedPhase = pomoPhase;
           if (finishedPhase === "focus" && pomoAutoDnd && dnd !== dndBeforePomo) {
             patchSettings({ dnd: dndBeforePomo });
@@ -1065,13 +1138,21 @@
       if (!document.hidden) void pollFastOsd();
     }, 450);
     const gId = setInterval(() => void syncLocationByGps(), 30 * 60 * 1000);
+    const syncTheme = async () => {
+      if (userSettings.accent_sync === false) return;
+      const res = await safeInvoke<SystemThemePalette>("get_system_theme");
+      if (res) sysTheme = res;
+    };
+    const tId = setInterval(() => void syncTheme(), 15_000);
     void pollFastOsd();
     void syncLocationByGps();
+    void syncTheme();
     return () => {
       clearInterval(cId);
       clearInterval(sId);
       clearInterval(oId);
       clearInterval(gId);
+      clearInterval(tId);
       if (unlistenSettings) void unlistenSettings.then((fn) => fn());
       if (unlistenLeave) void unlistenLeave.then((fn) => fn());
       if (unlistenNotif) void unlistenNotif.then((fn) => fn());
@@ -1081,10 +1162,10 @@
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("contextmenu", onContextMenu);
-      window.removeEventListener("wheel", onBlockZoomWheel);
-      window.removeEventListener("keydown", onBlockZoomKey);
-      window.removeEventListener("gesturestart", onBlockGesture);
-      window.removeEventListener("gesturechange", onBlockGesture);
+      window.removeEventListener("wheel", onBlockZoomWheel, true);
+      window.removeEventListener("keydown", onBlockZoomKey, true);
+      window.removeEventListener("gesturestart", onBlockGesture, true);
+      window.removeEventListener("gesturechange", onBlockGesture, true);
       window.removeEventListener("error", onWinError);
       window.removeEventListener("unhandledrejection", onUnhandledRej);
       window.removeEventListener("blur", forceCollapse);
@@ -1314,6 +1395,16 @@
               {/if}
             {/if}
           {/each}
+          {#if timerSeconds > 0 && timerTotalSeconds > 0}
+            <div class="pill-live-progress" aria-hidden="true">
+              <div
+                class="pill-live-fill"
+                class:focus={pomoPhase === "focus"}
+                class:brk={pomoPhase === "break"}
+                style:width={`${timerProgressPct}%`}
+              ></div>
+            </div>
+          {/if}
         </div>
       {:else if launcherOpen}
         <LauncherPanel
@@ -1323,6 +1414,7 @@
           enableActions={userSettings.launcher_actions !== false}
           enableTerminal={userSettings.launcher_terminal !== false}
           enableWeb={userSettings.launcher_web !== false}
+          enableSnippets={userSettings.launcher_snippets !== false}
           lang={userSettings.language}
           terminalApp={userSettings.terminal_app}
           onModeChange={(next) => (launcherMode = next)}
@@ -1414,11 +1506,14 @@
             {#if timerOpen}
               <TimerPopover
                 seconds={timerSeconds}
+                totalSeconds={timerTotalSeconds}
                 running={timerRunning}
                 {pomoPhase}
                 autoDnd={pomoAutoDnd}
+                soundEnabled={timerSoundEnabled}
                 lang={userSettings.language}
                 onToggleAutoDnd={() => (pomoAutoDnd = !pomoAutoDnd)}
+                onToggleSound={toggleTimerSound}
                 onStart={startTimer}
                 onTogglePause={() => (timerRunning = !timerRunning)}
                 onReset={resetTimer}
@@ -1638,9 +1733,10 @@
   :global(html, body) {
     margin: 0; padding: 0; background: transparent; overflow: hidden; cursor: default;
     font-family: ui-monospace, SFMono-Regular, Menlo, monospace; color: #eae2d4; user-select: none;
+    touch-action: pan-y;
   }
   .stage { width: 100vw; display: flex; justify-content: center; align-items: flex-start; }
-  .compact-row { display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; line-height: 20px; min-width: 56px; animation: fadeIn 150ms ease-out; }
+  .compact-row { position: relative; display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; line-height: 20px; min-width: 56px; animation: fadeIn 150ms ease-out; }
   .osd-bar { width: 72px; height: 5px; background: rgba(255, 255, 255, 0.2); border-radius: 999px; overflow: hidden; }
   .osd-fill { height: 100%; border-radius: 999px; transition: width 120ms ease-out; }
   .osd-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1740,7 +1836,16 @@
   :global(.dashboard button:focus-visible),
   :global(.dashboard [role="button"]:focus-visible),
   :global(.dashboard [role="slider"]:focus-visible) {
-    outline: 1.5px solid #89b4fa;
+    outline: 1.5px solid var(--accent, #89b4fa);
     outline-offset: 1px;
   }
+  .pill-live-progress {
+    position: absolute; left: 4px; right: 4px; bottom: -4px; height: 2px;
+    border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; pointer-events: none;
+  }
+  .pill-live-fill {
+    height: 100%; background: var(--accent, #89b4fa); transition: width 450ms linear;
+  }
+  .pill-live-fill.focus { background: #cba6f7; }
+  .pill-live-fill.brk { background: #a6e3a1; }
 </style>

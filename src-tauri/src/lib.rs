@@ -5,7 +5,7 @@ mod settings;
 
 use models::{
     AgendaItem, AudioBrightnessState, BtDevice, ClipItem, FastOsdState, NotchSnapshot,
-    ShelfItem, SystemStats, UserSettings, WifiNetwork,
+    ShelfItem, SnippetItem, SystemStats, SystemThemePalette, UserSettings, WifiNetwork,
 };
 use std::process::{Child, Command};
 use std::sync::Mutex;
@@ -971,6 +971,7 @@ async fn toggle_bt_device(mac: String, connect: bool) -> Result<String, String> 
 #[tauri::command]
 fn set_notch_expanded(app: tauri::AppHandle, expanded: bool, exclusive: Option<bool>) {
     if let Some(window) = app.get_webview_window("notch") {
+        let _ = window.set_zoom(1.0);
         platform::set_expanded(&window, expanded, exclusive.unwrap_or(false));
     }
 }
@@ -1018,6 +1019,155 @@ fn start_ipc_listener(app: tauri::AppHandle) {
     });
 }
 
+#[tauri::command]
+fn get_system_theme() -> SystemThemePalette {
+    let home = std::env::var("HOME").unwrap_or_default();
+
+    // 1. Noctalia / Matugen JSON (~/.config/noctalia/colors.json)
+    let noctalia_path = format!("{home}/.config/noctalia/colors.json");
+    if let Ok(raw) = std::fs::read_to_string(&noctalia_path) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(primary) = v.get("mPrimary").and_then(|x| x.as_str()) {
+                if primary.starts_with('#') {
+                    let secondary = v
+                        .get("mTertiary")
+                        .or_else(|| v.get("mSecondary"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("#cba6f7")
+                        .to_string();
+                    let surface = v
+                        .get("mSurface")
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("#111217")
+                        .to_string();
+                    return SystemThemePalette {
+                        source: "Noctalia / Matugen".to_string(),
+                        primary: primary.to_string(),
+                        secondary,
+                        surface,
+                    };
+                }
+            }
+        }
+    }
+
+    // 2. Pywal (~/.cache/wal/colors.json)
+    let pywal_path = format!("{home}/.cache/wal/colors.json");
+    if let Ok(raw) = std::fs::read_to_string(&pywal_path) {
+        if let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw) {
+            if let Some(primary) = v
+                .get("colors")
+                .and_then(|c| c.get("color4").or_else(|| c.get("color6")))
+                .and_then(|x| x.as_str())
+            {
+                if primary.starts_with('#') {
+                    let secondary = v
+                        .get("colors")
+                        .and_then(|c| c.get("color5"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("#cba6f7")
+                        .to_string();
+                    let surface = v
+                        .get("special")
+                        .and_then(|s| s.get("background"))
+                        .and_then(|x| x.as_str())
+                        .unwrap_or("#111217")
+                        .to_string();
+                    return SystemThemePalette {
+                        source: "Pywal".to_string(),
+                        primary: primary.to_string(),
+                        secondary,
+                        surface,
+                    };
+                }
+            }
+        }
+    }
+
+    // 3. GTK3 Matugen colors.css (~/.config/gtk-3.0/colors.css)
+    let gtk_path = format!("{home}/.config/gtk-3.0/colors.css");
+    if let Ok(raw) = std::fs::read_to_string(&gtk_path) {
+        for key in ["accent_bg_color", "accent_color", "primary"] {
+            for line in raw.lines() {
+                if line.contains(key) {
+                    if let Some(pos) = line.find('#') {
+                        let hex: String = line[pos..]
+                            .chars()
+                            .take_while(|c| *c == '#' || c.is_ascii_hexdigit())
+                            .collect();
+                        if hex.len() == 7 || hex.len() == 4 {
+                            return SystemThemePalette {
+                                source: "GTK / Matugen".to_string(),
+                                primary: hex,
+                                secondary: "#cba6f7".to_string(),
+                                surface: "#111217".to_string(),
+                            };
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SystemThemePalette {
+        source: "Default".to_string(),
+        primary: "#89b4fa".to_string(),
+        secondary: "#cba6f7".to_string(),
+        surface: "#111217".to_string(),
+    }
+}
+
+fn snippets_path() -> std::path::PathBuf {
+    let home = std::env::var("HOME").unwrap_or_else(|_| ".".to_string());
+    std::path::PathBuf::from(home).join(".config/garuda-notch/snippets.json")
+}
+
+#[tauri::command]
+fn list_snippets() -> Vec<SnippetItem> {
+    let p = snippets_path();
+    if let Ok(raw) = std::fs::read_to_string(&p) {
+        if let Ok(items) = serde_json::from_str::<Vec<SnippetItem>>(&raw) {
+            return items;
+        }
+    }
+    vec![
+        SnippetItem {
+            id: "s1".into(),
+            title: "Docker Prune Unused".into(),
+            content: "docker system prune -af --volumes".into(),
+            tags: "docker clean".into(),
+        },
+        SnippetItem {
+            id: "s2".into(),
+            title: "Git Undo Last Commit (Soft)".into(),
+            content: "git reset --soft HEAD~1".into(),
+            tags: "git undo".into(),
+        },
+        SnippetItem {
+            id: "s3".into(),
+            title: "Check Listening TCP Ports".into(),
+            content: "ss -tlnp".into(),
+            tags: "net port".into(),
+        },
+        SnippetItem {
+            id: "s4".into(),
+            title: "Copy Public SSH Key".into(),
+            content: "wl-copy < ~/.ssh/id_ed25519.pub".into(),
+            tags: "ssh key".into(),
+        },
+    ]
+}
+
+#[tauri::command]
+fn save_snippets(items: Vec<SnippetItem>) -> Result<(), String> {
+    let p = snippets_path();
+    if let Some(parent) = p.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let json = serde_json::to_string_pretty(&items).map_err(|e| e.to_string())?;
+    std::fs::write(&p, json).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut sys = System::new_all();
@@ -1032,6 +1182,7 @@ pub fn run() {
         })
         .setup(|app| {
             if let Some(window) = app.get_webview_window("notch") {
+                let _ = window.set_zoom(1.0);
                 platform::configure_notch_window(&window);
                 let saved = settings::load_settings();
                 if saved.target_monitor != "Auto" {
@@ -1105,6 +1256,9 @@ pub fn run() {
             list_path_bins,
             search_local_files,
             launch_desktop_app,
+            get_system_theme,
+            list_snippets,
+            save_snippets,
             log_error
         ])
         .run(tauri::generate_context!())

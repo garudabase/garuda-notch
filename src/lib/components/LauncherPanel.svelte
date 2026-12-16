@@ -6,6 +6,7 @@
     type DesktopApp,
     type FileEntry,
     type LauncherModeId,
+    type SnippetItem,
   } from "../ipc";
   import { convertUnit } from "../tools";
   import { EMOJIS, EMOJI_CATS, emojiLabel, type EmojiCat } from "../emojis";
@@ -37,6 +38,7 @@
     enableActions?: boolean;
     enableTerminal?: boolean;
     enableWeb?: boolean;
+    enableSnippets?: boolean;
     lang?: Lang;
     terminalApp?: string;
     onModeChange: (next: LauncherMode) => void;
@@ -53,6 +55,7 @@
     enableActions = true,
     enableTerminal = true,
     enableWeb = true,
+    enableSnippets = true,
     lang = "en",
     terminalApp = "kitty",
     onModeChange,
@@ -101,9 +104,20 @@
   }
 
   const SAMPLE_BINS = ["btop", "htop", "nvim", "fastfetch", "git", "rg", "fd", "fzf", "curl", "pacman", "yay", "niri"];
+  const SAMPLE_SNIPPETS: SnippetItem[] = [
+    { id: "s1", title: "Docker Prune Unused", content: "docker system prune -af --volumes", tags: "docker clean" },
+    { id: "s2", title: "Git Undo Last Commit (Soft)", content: "git reset --soft HEAD~1", tags: "git undo" },
+    { id: "s3", title: "Check Listening TCP Ports", content: "ss -tlnp", tags: "net port" },
+    { id: "s4", title: "Copy Public SSH Key", content: "wl-copy < ~/.ssh/id_ed25519.pub", tags: "ssh key" },
+  ];
 
   let apps = $state<DesktopApp[]>(SAMPLE_APPS);
   let pathBins = $state<string[]>(SAMPLE_BINS);
+  let snippets = $state<SnippetItem[]>(SAMPLE_SNIPPETS);
+  let addingSnippet = $state(false);
+  let newSnipTitle = $state("");
+  let newSnipContent = $state("");
+  let newSnipTags = $state("");
   let clipItems = $state<ClipItem[]>([]);
   let clipLoaded = $state(false);
   let fileItems = $state<FileEntry[]>([]);
@@ -397,6 +411,46 @@
       (a) => a.id.includes(q) || a.label.toLowerCase().includes(q) || a.cmd.includes(q),
     );
   });
+  const isSnippetMode = $derived(enableSnippets && query.trim().startsWith(";"));
+  const filteredSnippets = $derived.by(() => {
+    if (!isSnippetMode) return [];
+    const q = query.trim().slice(1).trim().toLowerCase();
+    if (!q) return snippets;
+    return snippets.filter(
+      (s) =>
+        s.title.toLowerCase().includes(q) ||
+        s.content.toLowerCase().includes(q) ||
+        s.tags.toLowerCase().includes(q),
+    );
+  });
+
+  async function addSnippet(e: SubmitEvent) {
+    e.preventDefault();
+    const title = newSnipTitle.trim();
+    const content = newSnipContent.trim();
+    if (!title || !content) return;
+    const item: SnippetItem = {
+      id: `s-${Date.now()}`,
+      title,
+      content,
+      tags: newSnipTags.trim(),
+    };
+    const next = [item, ...snippets];
+    snippets = next;
+    await safeInvoke("save_snippets", { items: next });
+    newSnipTitle = "";
+    newSnipContent = "";
+    newSnipTags = "";
+    addingSnippet = false;
+    inputEl?.focus();
+  }
+
+  async function removeSnippet(id: string) {
+    const next = snippets.filter((s) => s.id !== id);
+    snippets = next;
+    await safeInvoke("save_snippets", { items: next });
+  }
+
   const isShellMode = $derived(enableTerminal && query.trim().startsWith(">"));
   const shellCmd = $derived(isShellMode ? query.trim().slice(1).trim() : "");
   const filteredBins = $derived.by((): string[] => {
@@ -490,6 +544,11 @@
         if (chosen) onQuickAction(chosen.id);
         return;
       }
+      if (isSnippetMode) {
+        const chosen = filteredSnippets[selectedIdx];
+        if (chosen) onCopyResult(chosen.content);
+        return;
+      }
       if (isShellMode) {
         const chosen = filteredBins[selectedIdx] || shellCmd;
         if (chosen) runInTerminal(chosen);
@@ -522,9 +581,11 @@
             ? fileItems.length
             : isActionMode
               ? filteredActions.length
-              : isShellMode
-                ? filteredBins.length
-                : filtered.length;
+              : isSnippetMode
+                ? filteredSnippets.length
+                : isShellMode
+                  ? filteredBins.length
+                  : filtered.length;
     if (len === 0) return;
 
     const atStart = (inputEl?.selectionStart ?? 0) === 0 && (inputEl?.selectionEnd ?? 0) === 0;
@@ -565,6 +626,9 @@
     void safeInvoke<string[]>("list_path_bins").then((res) => {
       if (res && res.length > 0) pathBins = res;
     });
+    void safeInvoke<SnippetItem[]>("list_snippets").then((res) => {
+      if (res) snippets = res;
+    });
   });
 </script>
 
@@ -593,8 +657,8 @@
                 ? "Cari file di Projects / Downloads / Docs..."
                 : "Search files in Projects / Downloads / Docs..."
               : lang === "id"
-                ? "Cari app, !aksi, > cmd, 32 c to f, 25*4..."
-                : "Search apps, !action, > cmd, 32 c to f, 25*4..."}
+                ? "Cari app, !aksi, > cmd, ;snip, 32 c to f, 25*4..."
+                : "Search apps, !action, > cmd, ;snip, 32 c to f, 25*4..."}
       bind:value={query}
       onkeydown={handleKeyDown}
     />
@@ -834,6 +898,72 @@
           {/each}
         </div>
       {/if}
+    {:else if isSnippetMode}
+      <div class="snip-head">
+        <span class="snip-label">{lang === "id" ? "Snippets & Command Vault" : "Snippets & Command Vault"} ({filteredSnippets.length})</span>
+        <button
+          type="button"
+          class="snip-add-btn"
+          onclick={() => (addingSnippet = !addingSnippet)}
+        >{addingSnippet ? (lang === "id" ? "Batal" : "Cancel") : (lang === "id" ? "+ Tambah" : "+ Add")}</button>
+      </div>
+      {#if addingSnippet}
+        <form class="snip-form" onsubmit={addSnippet}>
+          <div class="snip-row">
+            <input
+              type="text"
+              placeholder={lang === "id" ? "Judul snippet..." : "Snippet title..."}
+              bind:value={newSnipTitle}
+              required
+            />
+            <input
+              type="text"
+              placeholder={lang === "id" ? "Tag (opsional)" : "Tags (optional)"}
+              bind:value={newSnipTags}
+            />
+          </div>
+          <div class="snip-row">
+            <input
+              type="text"
+              class="mono"
+              placeholder={lang === "id" ? "Command atau teks yang disimpan..." : "Command or text to save..."}
+              bind:value={newSnipContent}
+              required
+            />
+            <button type="submit" class="snip-save-btn">{lang === "id" ? "Simpan" : "Save"}</button>
+          </div>
+        </form>
+      {/if}
+      {#if filteredSnippets.length === 0}
+        <div class="empty">{lang === "id" ? "Snippet tidak ditemukan" : "No matching snippets"}</div>
+      {:else}
+        <div class="app-grid" bind:this={gridEl}>
+          {#each filteredSnippets as snip, i (snip.id)}
+            <div
+              class="app-card snip-card"
+              class:selected={i === selectedIdx}
+              role="button"
+              tabindex="0"
+              onmouseenter={() => (selectedIdx = i)}
+              onclick={() => onCopyResult(snip.content)}
+              onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onCopyResult(snip.content); } }}
+            >
+              <span class="app-badge snip-ico">;</span>
+              <div class="app-meta">
+                <div class="app-name">{snip.title}</div>
+                <div class="app-sub mono">{snip.content}</div>
+              </div>
+              <button
+                type="button"
+                class="snip-del-btn"
+                title={lang === "id" ? "Hapus snippet" : "Delete snippet"}
+                aria-label="Delete snippet"
+                onclick={(e) => { e.stopPropagation(); void removeSnippet(snip.id); }}
+              >×</button>
+            </div>
+          {/each}
+        </div>
+      {/if}
     {:else if isShellMode}
       {#if filteredBins.length === 0}
         <div class="empty">{lang === "id" ? "Ketik perintah terminal..." : "Type a terminal command..."}</div>
@@ -912,7 +1042,7 @@
 
   .search-bar {
     display: flex; align-items: center; gap: 8px;
-    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(137, 180, 250, 0.35);
+    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(var(--accent-rgb, 137, 180, 250), 0.42);
     border-radius: 11px; padding: 7px 10px;
   }
   .search-in {
@@ -928,7 +1058,7 @@
     border: none; background: transparent; color: #9e9689; font: inherit; font-size: 9px; font-weight: 700;
     padding: 3px 6px; border-radius: 5px; cursor: pointer; transition: background 120ms, color 120ms;
   }
-  .mode-pills button.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
+  .mode-pills button.active { background: rgba(var(--accent-rgb, 137, 180, 250), 0.22); color: var(--accent, #89b4fa); }
   .emoji-cats {
     display: flex; align-items: center; gap: 3px; margin-bottom: 6px;
     padding: 2px; border-radius: 8px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.08);
@@ -1020,7 +1150,7 @@
     transition: background 110ms, border-color 110ms; min-width: 0;
   }
   .app-card.selected {
-    background: rgba(137, 180, 250, 0.16); border-color: rgba(137, 180, 250, 0.45);
+    background: rgba(var(--accent-rgb, 137, 180, 250), 0.16); border-color: rgba(var(--accent-rgb, 137, 180, 250), 0.48);
   }
   .app-icon {
     width: 28px; height: 28px; border-radius: 7px; object-fit: contain; flex-shrink: 0;
@@ -1049,4 +1179,33 @@
   .inst-k { font-size: 10px; color: #9e9689; font-weight: 600; }
   .inst-v { font-size: 20px; font-weight: 800; color: #ffffff; font-variant-numeric: tabular-nums; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .inst-tag { font-size: 10px; font-weight: 700; color: #a6e3a1; flex-shrink: 0; }
+  .snip-head {
+    display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; padding: 0 2px;
+  }
+  .snip-label { font-size: 9.5px; font-weight: 700; color: #9e9689; text-transform: uppercase; letter-spacing: 0.4px; }
+  .snip-add-btn {
+    border: 1px solid rgba(var(--accent-rgb, 137, 180, 250), 0.38); background: rgba(var(--accent-rgb, 137, 180, 250), 0.16);
+    color: var(--accent, #89b4fa); border-radius: 6px; padding: 2px 8px; font: inherit; font-size: 9.5px; font-weight: 700; cursor: pointer;
+  }
+  .snip-form {
+    display: flex; flex-direction: column; gap: 5px; margin-bottom: 7px; padding: 7px;
+    border-radius: 9px; background: rgba(0, 0, 0, 0.28); border: 1px solid rgba(255, 255, 255, 0.1);
+  }
+  .snip-row { display: flex; gap: 5px; }
+  .snip-row input {
+    flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 6px; padding: 4px 7px; color: #eae2d4; font: inherit; font-size: 10px; outline: none;
+  }
+  .snip-row input:focus { border-color: var(--accent, #89b4fa); }
+  .snip-row input.mono { font-family: monospace; }
+  .snip-save-btn {
+    border: none; border-radius: 6px; padding: 0 10px; background: rgba(166, 227, 161, 0.22);
+    color: #a6e3a1; font: inherit; font-size: 10px; font-weight: 700; cursor: pointer;
+  }
+  .snip-ico { background: rgba(249, 226, 175, 0.16); color: #f9e2af; font-family: monospace; font-size: 14px; }
+  .snip-del-btn {
+    width: 18px; height: 18px; border-radius: 5px; border: none; background: transparent;
+    color: #7a7368; font-size: 13px; line-height: 1; cursor: pointer; flex-shrink: 0;
+  }
+  .snip-del-btn:hover { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
 </style>

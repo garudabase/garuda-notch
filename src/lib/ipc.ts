@@ -110,6 +110,20 @@ export interface FileEntry {
   is_dir: boolean;
 }
 
+export interface SystemThemePalette {
+  source: string;
+  primary: string;
+  secondary: string;
+  surface: string;
+}
+
+export interface SnippetItem {
+  id: string;
+  title: string;
+  content: string;
+  tags: string;
+}
+
 export type PillItemId =
   | "garuda"
   | "clock"
@@ -237,6 +251,8 @@ export interface UserSettings {
   language: "en" | "id";
   notch_placement: "docked" | "floating";
   notch_style: "black" | "theme";
+  accent_sync: boolean;
+  accent_color: string;
   dnd: boolean;
   anim_speed: "snappy" | "balanced" | "smooth";
   notch_scale: "compact" | "standard" | "wide";
@@ -267,12 +283,15 @@ export interface UserSettings {
   launcher_actions: boolean;
   launcher_terminal: boolean;
   launcher_web: boolean;
+  launcher_snippets: boolean;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
   language: "en",
   notch_placement: "docked",
   notch_style: "black",
+  accent_sync: true,
+  accent_color: "#89b4fa",
   dnd: false,
   anim_speed: "balanced",
   notch_scale: "standard",
@@ -303,6 +322,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   launcher_actions: true,
   launcher_terminal: true,
   launcher_web: true,
+  launcher_snippets: true,
 };
 
 export interface NotifPayload {
