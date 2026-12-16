@@ -843,6 +843,12 @@
       }
     };
     const onBlockGesture = (e: Event) => e.preventDefault();
+    const onWinError = (e: ErrorEvent) => {
+      void safeInvoke("log_error", { source: "frontend", message: `${e.message} (${e.filename}:${e.lineno})` });
+    };
+    const onUnhandledRej = (e: PromiseRejectionEvent) => {
+      void safeInvoke("log_error", { source: "promise", message: String(e.reason) });
+    };
     document.addEventListener("mouseleave", handleMouseLeave);
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("contextmenu", onContextMenu);
@@ -850,6 +856,8 @@
     window.addEventListener("keydown", onBlockZoomKey, { passive: false });
     window.addEventListener("gesturestart", onBlockGesture);
     window.addEventListener("gesturechange", onBlockGesture);
+    window.addEventListener("error", onWinError);
+    window.addEventListener("unhandledrejection", onUnhandledRej);
     window.addEventListener("blur", forceCollapse);
     window.addEventListener("keydown", onKeyDown);
     const unlistenLeave = inTauri ? listen("notch://pointer-left", () => handleMouseLeave()) : null;
@@ -929,6 +937,8 @@
       window.removeEventListener("keydown", onBlockZoomKey);
       window.removeEventListener("gesturestart", onBlockGesture);
       window.removeEventListener("gesturechange", onBlockGesture);
+      window.removeEventListener("error", onWinError);
+      window.removeEventListener("unhandledrejection", onUnhandledRej);
       window.removeEventListener("blur", forceCollapse);
       window.removeEventListener("keydown", onKeyDown);
     };

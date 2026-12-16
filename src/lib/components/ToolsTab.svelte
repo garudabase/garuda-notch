@@ -435,7 +435,7 @@
             <div class="empty-sm">No active dev ports</div>
           {:else}
             <div class="port-list">
-              {#each ports as p (p.pid)}
+              {#each ports as p (`${p.port}-${p.pid}`)}
                 <div class="port-row">
                   <span class="port-num">:{p.port}</span>
                   <span class="port-proc">{p.process}</span>

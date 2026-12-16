@@ -161,7 +161,12 @@ fn list_audio_devices() -> models::AudioDevices {
         arr.into_iter()
             .filter_map(|v| {
                 let name = v.get("name")?.as_str()?.to_string();
-                if skip_monitor && (name.ends_with(".monitor") || v.get("monitor_source").is_some()) {
+                let is_monitor = name.ends_with(".monitor")
+                    || v.get("monitor_source")
+                        .and_then(|m| m.as_str())
+                        .map(|s| !s.is_empty())
+                        .unwrap_or(false);
+                if skip_monitor && is_monitor {
                     return None;
                 }
                 let description = v
@@ -390,6 +395,29 @@ fn pick_screen_color() -> Result<String, String> {
     let g = to_u8(&rgb[1]);
     let b = to_u8(&rgb[2]);
     Ok(format!("#{r:02X}{g:02X}{b:02X}"))
+}
+
+#[tauri::command]
+fn log_error(source: String, message: String) {
+    eprintln!("[{source}] {message}");
+    if let Some(home) = std::env::var_os("HOME") {
+        let dir = std::path::PathBuf::from(home).join(".config/garuda-notch");
+        let _ = std::fs::create_dir_all(&dir);
+        let path = dir.join("garuda-notch.log");
+        if let Ok(meta) = std::fs::metadata(&path) {
+            if meta.len() > 256 * 1024 {
+                let _ = std::fs::write(&path, "");
+            }
+        }
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
+            use std::io::Write;
+            let ts = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let _ = writeln!(f, "[{ts}] [{source}] {message}");
+        }
+    }
 }
 
 #[tauri::command]
@@ -813,7 +841,8 @@ pub fn run() {
             ping_host,
             list_open_ports,
             pick_screen_color,
-            launch_tool
+            launch_tool,
+            log_error
         ])
         .run(tauri::generate_context!())
         .expect("error while running garuda-notch");
