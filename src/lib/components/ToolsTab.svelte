@@ -9,7 +9,9 @@
     genNanoId,
     genPassword,
     genUuid,
+    hexToHsv,
     hexToRgb,
+    hsvToHex,
     sha256Hex,
     type PortEntry,
   } from "../tools";
@@ -20,6 +22,7 @@
     wifiSsid: string;
     netSpeed: string;
     lang?: Lang;
+    onPickScreenColor?: () => Promise<string | null>;
     onToast: (msg: string) => void;
   }
 
@@ -53,7 +56,7 @@
     return DEFAULT_COLORS;
   }
 
-  let { wifiSsid, netSpeed, lang = "en", onToast }: Props = $props();
+  let { wifiSsid, netSpeed, lang = "en", onPickScreenColor, onToast }: Props = $props();
   const tr = (key: I18nKey) => t(lang, key);
   let cat = $state<Category>(loadCat());
   let copiedKey = $state("");
@@ -71,8 +74,16 @@
 
   // Frontend / UI
   let pickingScreen = $state(false);
+  let pickerOpen = $state(false);
   let recentColors = $state<string[]>(loadHistory());
   let pickedColor = $state(loadHistory()[0] ?? "#89B4FA");
+  let initialHsv = hexToHsv(pickedColor);
+  let hue = $state(initialHsv.h);
+  let sat = $state(initialHsv.s);
+  let val = $state(initialHsv.v);
+  let hexDraft = $state(pickedColor);
+  let svDragging = false;
+  let svEl: HTMLDivElement | undefined = $state();
   let colorFmt = $state<"hex" | "rgb">("hex");
   let pxVal = $state("16");
   let basePx = $state(16);
@@ -150,14 +161,50 @@
     copiedTimer = setTimeout(() => (copiedKey = ""), 1400);
   }
 
-  function pushColor(hex: string) {
+  function pushColor(hex: string, syncHsv = true) {
     const norm = hex.trim().toUpperCase();
     pickedColor = norm;
+    hexDraft = norm;
+    if (syncHsv) {
+      const hsv = hexToHsv(norm);
+      hue = hsv.h;
+      sat = hsv.s;
+      val = hsv.v;
+    }
     const next = [norm, ...recentColors.filter((c) => c.toUpperCase() !== norm)].slice(0, 6);
     recentColors = next;
     try {
       localStorage.setItem(HISTORY_KEY, JSON.stringify(next));
     } catch {}
+  }
+
+  function updateFromSvPointer(e: PointerEvent) {
+    if (!svEl) return;
+    const rect = svEl.getBoundingClientRect();
+    const x = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const y = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    sat = Math.round(x * 100);
+    val = Math.round((1 - y) * 100);
+    pickedColor = hsvToHex(hue, sat, val);
+    hexDraft = pickedColor;
+  }
+
+  function handleHueInput(e: Event) {
+    hue = Number((e.currentTarget as HTMLInputElement).value);
+    pickedColor = hsvToHex(hue, sat, val);
+    hexDraft = pickedColor;
+  }
+
+  function commitPickerColor() {
+    pushColor(pickedColor, false);
+  }
+
+  function handleHexInput(e: Event) {
+    const v = (e.currentTarget as HTMLInputElement).value.trim();
+    hexDraft = v;
+    if (/^#[0-9a-fA-F]{6}$/.test(v)) {
+      pushColor(v, true);
+    }
   }
 
   async function refreshPorts() {
@@ -222,6 +269,11 @@
     if (pickingScreen) return;
     pickingScreen = true;
     try {
+      if (onPickScreenColor) {
+        const res = await onPickScreenColor();
+        if (res && res.startsWith("#")) pushColor(res);
+        return;
+      }
       const nativeHex = await safeInvoke<string>("pick_screen_color");
       if (typeof nativeHex === "string" && nativeHex.startsWith("#")) {
         pushColor(nativeHex);
@@ -241,9 +293,10 @@
     }
   }
 
-  function handlePaletteChange(e: Event) {
-    const val = (e.currentTarget as HTMLInputElement).value;
-    if (val) pushColor(val);
+  function stepPx(delta: number) {
+    const n = Number(pxVal);
+    const next = Math.max(0, (Number.isFinite(n) ? n : 16) + delta);
+    pxVal = String(next);
   }
 
   function runDevGen(kind: "uuid" | "nano" | "epoch" | "iso") {
@@ -440,18 +493,70 @@
                 <span>Screen</span>
               </button>
 
-              <label class="mode-btn" title="Pilih dari color picker">
-                <input
-                  type="color"
-                  value={pickedColor}
-                  oninput={(e) => (pickedColor = (e.currentTarget as HTMLInputElement).value.toUpperCase())}
-                  onchange={handlePaletteChange}
-                />
+              <button
+                type="button"
+                class="mode-btn"
+                class:active={pickerOpen}
+                onclick={() => (pickerOpen = !pickerOpen)}
+                title="Pilih dari color picker"
+              >
                 <Icon name="palette" size={11} color="#cba6f7" />
                 <span>Picker</span>
-              </label>
+              </button>
             </div>
           </div>
+
+          {#if pickerOpen}
+            <div class="inline-picker">
+              <div
+                class="sv-pad"
+                bind:this={svEl}
+                style:background={`hsl(${hue}, 100%, 50%)`}
+                role="slider"
+                tabindex="0"
+                aria-label="Saturation and brightness"
+                aria-valuenow={sat}
+                onpointerdown={(e) => {
+                  svDragging = true;
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  updateFromSvPointer(e);
+                }}
+                onpointermove={(e) => {
+                  if (svDragging) updateFromSvPointer(e);
+                }}
+                onpointerup={() => {
+                  if (svDragging) {
+                    svDragging = false;
+                    commitPickerColor();
+                  }
+                }}
+              >
+                <div class="sv-white"></div>
+                <div class="sv-black"></div>
+                <span class="sv-thumb" style:left={`${sat}%`} style:top={`${100 - val}%`}></span>
+              </div>
+              <div class="hue-row">
+                <input
+                  class="hue-slider"
+                  type="range"
+                  min="0"
+                  max="359"
+                  value={hue}
+                  oninput={handleHueInput}
+                  onchange={commitPickerColor}
+                  aria-label="Hue"
+                />
+                <input
+                  class="hex-input"
+                  type="text"
+                  maxlength="7"
+                  value={hexDraft}
+                  oninput={handleHexInput}
+                  aria-label="Hex code"
+                />
+              </div>
+            </div>
+          {/if}
 
           <div class="recent-row">
             <span class="k">Recent</span>
@@ -473,7 +578,17 @@
 
         <div class="card pxrem-row">
           <span class="k">PX → REM</span>
-          <input class="sm-input num" type="number" bind:value={pxVal} aria-label="Pixels" />
+          <div class="px-stepper">
+            <button type="button" class="px-step-btn" onclick={() => stepPx(-2)} aria-label="Decrease px">−</button>
+            <input
+              class="px-num"
+              type="text"
+              inputmode="numeric"
+              bind:value={pxVal}
+              aria-label="Pixels"
+            />
+            <button type="button" class="px-step-btn" onclick={() => stepPx(2)} aria-label="Increase px">+</button>
+          </div>
           <span class="k">÷{basePx} =</span>
           <button type="button" class="out-chip" onclick={() => void copyText(remVal, "rem")}>
             {copiedKey === "rem" ? "Copied ✓" : remVal}
@@ -756,8 +871,36 @@
     font-size: 9px; font-weight: 700; cursor: pointer; transition: background 120ms;
   }
   .mode-btn:hover { background: rgba(255, 255, 255, 0.16); }
+  .mode-btn.active { background: rgba(203, 166, 247, 0.22); border-color: rgba(203, 166, 247, 0.45); color: #cba6f7; }
   .mode-btn.busy { opacity: 0.6; pointer-events: none; }
-  .mode-btn input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; height: 100%; }
+
+  .inline-picker { display: flex; flex-direction: column; gap: 6px; padding-top: 2px; }
+  .sv-pad {
+    position: relative; height: 74px; border-radius: 7px; overflow: hidden;
+    cursor: crosshair; touch-action: none; border: 1px solid rgba(255, 255, 255, 0.16);
+  }
+  .sv-white { position: absolute; inset: 0; background: linear-gradient(to right, #fff, transparent); pointer-events: none; }
+  .sv-black { position: absolute; inset: 0; background: linear-gradient(to top, #000, transparent); pointer-events: none; }
+  .sv-thumb {
+    position: absolute; width: 10px; height: 10px; border-radius: 50%;
+    border: 2px solid #fff; box-shadow: 0 0 3px rgba(0, 0, 0, 0.8);
+    transform: translate(-50%, -50%); pointer-events: none;
+  }
+  .hue-row { display: flex; align-items: center; gap: 6px; }
+  .hue-slider {
+    flex: 1; height: 8px; border-radius: 999px; appearance: none; outline: none; cursor: pointer;
+    background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00);
+  }
+  .hue-slider::-webkit-slider-thumb {
+    appearance: none; width: 12px; height: 12px; border-radius: 50%;
+    background: #fff; border: 1.5px solid #141314; cursor: pointer;
+  }
+  .hex-input {
+    width: 66px; background: rgba(0, 0, 0, 0.34); border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 6px; padding: 3px 5px; color: #eae2d4; font-family: monospace;
+    font-size: 9.5px; text-align: center; outline: none;
+  }
+  .hex-input:focus { border-color: #cba6f7; }
 
   .recent-row {
     display: flex; align-items: center; justify-content: space-between; gap: 6px;
@@ -777,7 +920,23 @@
     border-radius: 6px; padding: 4px 7px; color: #eae2d4; font: inherit; font-size: 9.5px; outline: none;
   }
   .sm-input:focus { border-color: rgba(137, 180, 250, 0.55); }
-  .sm-input.num { width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+  .px-stepper {
+    display: inline-flex; align-items: center;
+    background: rgba(0, 0, 0, 0.34); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 7px; overflow: hidden;
+  }
+  .px-step-btn {
+    width: 22px; height: 22px; border: none; background: transparent;
+    color: #9e9689; font: inherit; font-size: 12px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+    transition: background 120ms, color 120ms;
+  }
+  .px-step-btn:hover { background: rgba(255, 255, 255, 0.12); color: #eae2d4; }
+  .px-num {
+    width: 34px; border: none; background: transparent; color: #eae2d4;
+    font: inherit; font-size: 10px; font-weight: 700; text-align: center;
+    font-variant-numeric: tabular-nums; outline: none; padding: 0;
+  }
   .out-chip {
     background: rgba(137, 180, 250, 0.16); border: 1px solid rgba(137, 180, 250, 0.3);
     border-radius: 6px; padding: 3px 8px; color: #89b4fa; font: inherit; font-size: 9.5px; font-weight: 700; cursor: pointer;

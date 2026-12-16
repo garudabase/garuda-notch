@@ -619,6 +619,36 @@
     timerOpen = false;
   }
 
+  async function pickScreenColorGlobal(): Promise<string | null> {
+    if (inTauri) {
+      const hex = await safeInvoke<string>("pick_screen_color");
+      if (typeof hex === "string" && hex.startsWith("#")) {
+        const norm = hex.trim().toUpperCase();
+        try {
+          const raw = localStorage.getItem("garuda-notch-color-history");
+          const prev = raw ? (JSON.parse(raw) as string[]) : [];
+          const next = [norm, ...prev.filter((c) => c.toUpperCase() !== norm)].slice(0, 6);
+          localStorage.setItem("garuda-notch-color-history", JSON.stringify(next));
+        } catch {}
+        await safeInvoke("copy_clipboard_text", { text: norm });
+        showBanner(`${norm} Copied!`, 2400, "eyedropper", norm);
+        return norm;
+      }
+      return null;
+    }
+    const EyeDropperCtor = (window as unknown as { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper;
+    if (EyeDropperCtor) {
+      try {
+        const res = await new EyeDropperCtor().open();
+        return res?.sRGBHex?.toUpperCase() ?? null;
+      } catch {
+        return null;
+      }
+    }
+    showBanner("Screen picker butuh desktop / Chromium", 1800, "eyedropper", "#f38ba8");
+    return null;
+  }
+
   function resetTimer() {
     if (pomoPhase === "focus" && pomoAutoDnd && dnd !== dndBeforePomo) {
       patchSettings({ dnd: dndBeforePomo });
@@ -803,9 +833,22 @@
     };
     const onVisibility = () => { if (document.hidden) forceCollapse(); };
     const onContextMenu = (e: MouseEvent) => e.preventDefault();
+    const onBlockZoomWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) e.preventDefault();
+    };
+    const onBlockZoomKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && ["+", "=", "-", "_", "0"].includes(e.key)) {
+        e.preventDefault();
+      }
+    };
+    const onBlockGesture = (e: Event) => e.preventDefault();
     document.addEventListener("mouseleave", handleMouseLeave);
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("wheel", onBlockZoomWheel, { passive: false });
+    window.addEventListener("keydown", onBlockZoomKey, { passive: false });
+    window.addEventListener("gesturestart", onBlockGesture);
+    window.addEventListener("gesturechange", onBlockGesture);
     window.addEventListener("blur", forceCollapse);
     window.addEventListener("keydown", onKeyDown);
     const unlistenLeave = inTauri ? listen("notch://pointer-left", () => handleMouseLeave()) : null;
@@ -881,6 +924,10 @@
       document.removeEventListener("mouseleave", handleMouseLeave);
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("wheel", onBlockZoomWheel);
+      window.removeEventListener("keydown", onBlockZoomKey);
+      window.removeEventListener("gesturestart", onBlockGesture);
+      window.removeEventListener("gesturechange", onBlockGesture);
       window.removeEventListener("blur", forceCollapse);
       window.removeEventListener("keydown", onKeyDown);
     };
@@ -1358,6 +1405,7 @@
                           {wifiSsid}
                           netSpeed={stats.net_speed}
                           lang={userSettings.language}
+                          onPickScreenColor={pickScreenColorGlobal}
                           onToast={(msg) => showBanner(msg, 1500, "tools", "#94e2d5")}
                         />
                       {/if}

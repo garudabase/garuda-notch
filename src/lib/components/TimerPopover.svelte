@@ -61,7 +61,7 @@
     <form class="custom-row" onsubmit={submitCustom}>
       <div class="stepper">
         <button type="button" class="step-btn" onclick={() => stepMins(-5)} aria-label="Decrease 5 minutes">−</button>
-        <input type="number" min="1" max="180" bind:value={customMins} aria-label="Custom minutes" />
+        <input type="text" inputmode="numeric" bind:value={customMins} aria-label="Custom minutes" />
         <button type="button" class="step-btn" onclick={() => stepMins(5)} aria-label="Increase 5 minutes">+</button>
       </div>
       <span class="unit">m</span>
