@@ -831,7 +831,13 @@
       const activeEl = document.activeElement as HTMLElement | null;
       const tag = activeEl?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      const inLeft = !!activeEl?.closest(".cal");
+      const inLeftTabs = !!activeEl?.closest(".cal-tabs");
+      const inRightTabs = !!activeEl?.closest(".tabs");
+      const inBodyFocus =
+        !!activeEl &&
+        activeEl !== document.body &&
+        !inLeftTabs &&
+        !inRightTabs;
       if (e.key >= "1" && e.key <= "6") {
         const idx = Number(e.key) - 1;
         if (visibleRightTabs[idx]) sysTabId = visibleRightTabs[idx].id;
@@ -841,17 +847,17 @@
       } else if ((e.altKey && e.key === "ArrowLeft") || e.key === "[") {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: -1 }));
-      } else if (e.key === "ArrowRight") {
+      } else if (!inBodyFocus && e.key === "ArrowRight") {
         e.preventDefault();
-        if (inLeft) {
+        if (inLeftTabs) {
           window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: 1 }));
         } else {
           const total = visibleRightTabs.length;
           sysTabId = visibleRightTabs[(sysTabIdx + 1) % total].id;
         }
-      } else if (e.key === "ArrowLeft") {
+      } else if (!inBodyFocus && e.key === "ArrowLeft") {
         e.preventDefault();
-        if (inLeft) {
+        if (inLeftTabs) {
           window.dispatchEvent(new CustomEvent("garuda-notch:left-tab-step", { detail: -1 }));
         } else {
           const total = visibleRightTabs.length;
@@ -1364,7 +1370,11 @@
                   style:transform={`translateX(-${sysTabIdx * (100 / visibleRightTabs.length)}%)`}
                 >
                   {#each visibleRightTabs as tab (tab.id)}
-                    <div class="slide" style:width={`calc(100% / ${visibleRightTabs.length})`}>
+                    <div
+                      class="slide"
+                      style:width={`calc(100% / ${visibleRightTabs.length})`}
+                      inert={tab.id !== sysTabId}
+                    >
                       {#if tab.id === "system"}
                         <SystemTab
                           cpuPercent={stats.cpu_percent}
