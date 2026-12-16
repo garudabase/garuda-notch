@@ -169,6 +169,12 @@ pub struct SnippetItem {
 }
 
 #[derive(Serialize, Deserialize, Clone)]
+pub struct AiChatMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
 pub struct PillItemConfig {
     pub id: String,
     pub mode: String,

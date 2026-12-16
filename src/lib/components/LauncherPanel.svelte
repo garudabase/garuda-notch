@@ -122,34 +122,48 @@
   let newSnipTitle = $state("");
   let newSnipContent = $state("");
   let newSnipTags = $state("");
-  let aiAnswer = $state("");
-  let aiPromptShown = $state("");
+  interface AiMsg {
+    role: "user" | "assistant";
+    content: string;
+  }
+  let aiMessages = $state<AiMsg[]>([]);
+  let aiFollowup = $state("");
   let aiLoading = $state(false);
   let aiError = $state("");
+  let aiChatEl: HTMLDivElement | undefined = $state();
+  let aiInputEl: HTMLInputElement | undefined = $state();
 
   async function runAskAi(promptText: string) {
     const clean = promptText.trim();
-    if (!clean) return;
-    aiPromptShown = clean;
-    aiAnswer = "";
+    if (!clean || aiLoading) return;
+    const prevHistory = aiMessages.map((m) => ({ role: m.role, content: m.content }));
+    aiMessages = [...aiMessages, { role: "user", content: clean }];
+    aiFollowup = "";
     aiError = "";
     aiLoading = true;
+    navActive = false;
+    setTimeout(() => { if (aiChatEl) aiChatEl.scrollTop = aiChatEl.scrollHeight; }, 20);
     try {
-      const res = await invoke<string>("ask_ai", { prompt: clean });
-      aiAnswer = res;
+      const res = await invoke<string>("ask_ai", { prompt: clean, history: prevHistory });
+      aiMessages = [...aiMessages, { role: "assistant", content: res }];
     } catch (e) {
       aiError = String(e);
     } finally {
       aiLoading = false;
+      setTimeout(() => {
+        if (aiChatEl) aiChatEl.scrollTop = aiChatEl.scrollHeight;
+        aiInputEl?.focus();
+      }, 25);
     }
   }
 
   function clearAiView() {
-    aiAnswer = "";
+    aiMessages = [];
+    aiFollowup = "";
     aiError = "";
-    aiPromptShown = "";
     aiLoading = false;
-    inputEl?.focus();
+    navActive = false;
+    setTimeout(() => inputEl?.focus(), 15);
   }
   let clipItems = $state<ClipItem[]>([]);
   let clipLoaded = $state(false);
@@ -171,6 +185,7 @@
   );
   let query = $state("");
   let selectedIdx = $state(0);
+  let navActive = $state(false);
   let inputEl: HTMLInputElement | undefined = $state();
   let gridEl: HTMLDivElement | undefined = $state();
 
@@ -272,9 +287,10 @@
     trOut = "";
     trErr = "";
     trPick = null;
-    aiAnswer = "";
+    navActive = false;
+    aiMessages = [];
+    aiFollowup = "";
     aiError = "";
-    aiPromptShown = "";
     aiLoading = false;
     if (curMode === "clipboard") {
       void safeInvoke<ClipItem[]>("list_clipboard").then((res) => {
@@ -407,9 +423,11 @@
   $effect(() => {
     void query;
     selectedIdx = 0;
+    navActive = false;
   });
 
   $effect(() => {
+    if (!navActive) return;
     const idx = selectedIdx;
     const btn = gridEl?.children[idx] as HTMLElement | undefined;
     btn?.scrollIntoView({ block: "nearest" });
@@ -554,6 +572,94 @@
     onLaunchExec(app.name, app.exec);
   }
 
+  function getGridCols(): number {
+    return mode === "emoji" ? 6 : 2;
+  }
+
+  function getGridLen(): number {
+    return mode === "emoji"
+      ? filteredEmojis.length
+      : mode === "clipboard"
+        ? filteredClips.length
+        : mode === "files"
+          ? fileItems.length
+          : isActionMode
+            ? filteredActions.length
+            : isSnippetMode
+              ? filteredSnippets.length
+              : isShellMode
+                ? filteredBins.length
+                : hasFallbackChoices
+                  ? (enableAi ? 2 : 1)
+                  : filtered.length;
+  }
+
+  function executeSelected() {
+    const idx = navActive ? selectedIdx : 0;
+    if (mode === "translate") {
+      if (trOut) onCopyResult(trOut);
+      return;
+    }
+    if (mode === "emoji") {
+      const chosen = filteredEmojis[idx];
+      if (chosen) pickEmoji(chosen.e);
+      return;
+    }
+    if (mode === "clipboard") {
+      const chosen = filteredClips[idx];
+      if (chosen) void pickClipItem(chosen);
+      return;
+    }
+    if (mode === "files") {
+      const chosen = fileItems[idx];
+      if (chosen) openFileEntry(chosen);
+      return;
+    }
+    if (unitResult !== null) {
+      onCopyResult(unitResult.result);
+      return;
+    }
+    if (calcResult !== null) {
+      onCopyResult(calcResult);
+      return;
+    }
+    if (isActionMode) {
+      const chosen = filteredActions[idx];
+      if (chosen) onQuickAction(chosen.id);
+      return;
+    }
+    if (isSnippetMode) {
+      const chosen = filteredSnippets[idx];
+      if (chosen) onCopyResult(chosen.content);
+      return;
+    }
+    if (isShellMode) {
+      const chosen = filteredBins[idx] || shellCmd;
+      if (chosen) runInTerminal(chosen);
+      return;
+    }
+    if (webAction) {
+      onLaunchExec(webAction.label, `xdg-open '${webAction.url.replace(/'/g, "'\\''")}'`);
+      return;
+    }
+    if (isAiPrefix) {
+      if (aiPrefixPrompt) void runAskAi(aiPrefixPrompt);
+      return;
+    }
+    if (hasFallbackChoices) {
+      const q = query.trim();
+      if (!enableAi || idx === 0) {
+        const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+        onLaunchExec(`Google: ${q}`, `xdg-open '${url.replace(/'/g, "'\\''")}'`);
+      } else {
+        void runAskAi(q);
+      }
+      return;
+    }
+    const target = filtered[idx];
+    if (target) void launch(target);
+  }
+
   function handleKeyDown(e: KeyboardEvent) {
     if (e.key === "Escape") {
       e.preventDefault();
@@ -563,72 +669,7 @@
     }
     if (e.key === "Enter") {
       e.preventDefault();
-      if (mode === "translate") {
-        if (trOut) onCopyResult(trOut);
-        return;
-      }
-      if (mode === "emoji") {
-        const chosen = filteredEmojis[selectedIdx];
-        if (chosen) pickEmoji(chosen.e);
-        return;
-      }
-      if (mode === "clipboard") {
-        const chosen = filteredClips[selectedIdx];
-        if (chosen) void pickClipItem(chosen);
-        return;
-      }
-      if (mode === "files") {
-        const chosen = fileItems[selectedIdx];
-        if (chosen) openFileEntry(chosen);
-        return;
-      }
-      if (unitResult !== null) {
-        onCopyResult(unitResult.result);
-        return;
-      }
-      if (calcResult !== null) {
-        onCopyResult(calcResult);
-        return;
-      }
-      if (isActionMode) {
-        const chosen = filteredActions[selectedIdx];
-        if (chosen) onQuickAction(chosen.id);
-        return;
-      }
-      if (isSnippetMode) {
-        const chosen = filteredSnippets[selectedIdx];
-        if (chosen) onCopyResult(chosen.content);
-        return;
-      }
-      if (isShellMode) {
-        const chosen = filteredBins[selectedIdx] || shellCmd;
-        if (chosen) runInTerminal(chosen);
-        return;
-      }
-      if (webAction) {
-        onLaunchExec(webAction.label, `xdg-open '${webAction.url.replace(/'/g, "'\\''")}'`);
-        return;
-      }
-      if (aiAnswer) {
-        onCopyResult(aiAnswer);
-        return;
-      }
-      if (isAiPrefix) {
-        if (aiPrefixPrompt) void runAskAi(aiPrefixPrompt);
-        return;
-      }
-      if (hasFallbackChoices) {
-        const q = query.trim();
-        if (!enableAi || selectedIdx === 0) {
-          const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
-          onLaunchExec(`Google: ${q}`, `xdg-open '${url.replace(/'/g, "'\\''")}'`);
-        } else {
-          void runAskAi(q);
-        }
-        return;
-      }
-      const target = filtered[selectedIdx];
-      if (target) void launch(target);
+      executeSelected();
       return;
     }
 
@@ -640,32 +681,42 @@
       return;
     }
 
-    const cols = mode === "emoji" ? 6 : 2;
-    const len =
-      mode === "emoji"
-        ? filteredEmojis.length
-        : mode === "clipboard"
-          ? filteredClips.length
-          : mode === "files"
-            ? fileItems.length
-            : isActionMode
-              ? filteredActions.length
-              : isSnippetMode
-                ? filteredSnippets.length
-                : isShellMode
-                  ? filteredBins.length
-                  : hasFallbackChoices
-                    ? (enableAi ? 2 : 1)
-                    : filtered.length;
+    const len = getGridLen();
     if (len === 0) return;
 
-    const atStart = (inputEl?.selectionStart ?? 0) === 0 && (inputEl?.selectionEnd ?? 0) === 0;
-    const atEnd = (inputEl?.selectionStart ?? 0) === query.length;
+    if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) {
+      e.preventDefault();
+      navActive = true;
+      selectedIdx = 0;
+      inputEl?.blur();
+    }
+  }
 
-    if (e.key === "ArrowRight" && (query.length === 0 || atEnd)) {
+  function handleWindowNavKey(e: KeyboardEvent) {
+    if (!navActive) return;
+    if (addingSnippet || trPick || aiMessages.length > 0 || aiLoading) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      onClose();
+      return;
+    }
+    if (e.key === "Enter") {
+      e.preventDefault();
+      executeSelected();
+      return;
+    }
+    const cols = getGridCols();
+    const len = getGridLen();
+    if (len === 0) {
+      navActive = false;
+      inputEl?.focus();
+      return;
+    }
+    if (e.key === "ArrowRight" || (e.key === "Tab" && !e.shiftKey)) {
       e.preventDefault();
       selectedIdx = (selectedIdx + 1) % len;
-    } else if (e.key === "ArrowLeft" && (query.length === 0 || atStart)) {
+    } else if (e.key === "ArrowLeft" || (e.key === "Tab" && e.shiftKey)) {
       e.preventDefault();
       selectedIdx = (selectedIdx - 1 + len) % len;
     } else if (e.key === "ArrowDown") {
@@ -676,21 +727,18 @@
       if (selectedIdx - cols >= 0) {
         selectedIdx -= cols;
       } else {
-        const col = selectedIdx % cols;
-        const lastInCol = len - 1 - ((len - 1 - col + cols) % cols);
-        selectedIdx = Math.max(0, lastInCol);
+        navActive = false;
+        inputEl?.focus();
       }
-    } else if (e.key === "Tab" && !e.shiftKey) {
-      e.preventDefault();
-      selectedIdx = (selectedIdx + 1) % len;
-    } else if (e.key === "Tab" && e.shiftKey) {
-      e.preventDefault();
-      selectedIdx = (selectedIdx - 1 + len) % len;
+    } else if (e.key === "Backspace" || (e.key.length === 1 && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+      navActive = false;
+      inputEl?.focus();
     }
   }
 
   onMount(() => {
     setTimeout(() => inputEl?.focus(), 20);
+    window.addEventListener("keydown", handleWindowNavKey);
     void safeInvoke<DesktopApp[]>("list_desktop_apps").then((res) => {
       if (res && res.length > 0) apps = res;
     });
@@ -700,6 +748,9 @@
     void safeInvoke<SnippetItem[]>("list_snippets").then((res) => {
       if (res) snippets = res;
     });
+    return () => {
+      window.removeEventListener("keydown", handleWindowNavKey);
+    };
   });
 </script>
 
@@ -730,6 +781,7 @@
                 ? (enableAi ? "Cari app, ?ai, !aksi, > cmd, ;snip, 25*4..." : "Cari app, !aksi, > cmd, ;snip, 25*4...")
                 : (enableAi ? "Search apps, ?ai, !action, > cmd, ;snip, 25*4..." : "Search apps, !action, > cmd, ;snip, 25*4...")}
       bind:value={query}
+      onfocus={() => (navActive = false)}
       onkeydown={handleKeyDown}
     />
     <div class="mode-pills">
@@ -772,9 +824,9 @@
             <button
               type="button"
               class="emoji-btn"
-              class:selected={i === selectedIdx}
+              class:selected={navActive && i === selectedIdx}
               title={item.k}
-              onmouseenter={() => (selectedIdx = i)}
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
               onclick={() => pickEmoji(item.e)}
             >
               <span class="emoji-ch">{item.e}</span>
@@ -874,8 +926,8 @@
             <button
               type="button"
               class="app-card"
-              class:selected={i === selectedIdx}
-              onmouseenter={() => (selectedIdx = i)}
+              class:selected={navActive && i === selectedIdx}
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
               onclick={() => void pickClipItem(item)}
             >
               {#if item.is_binary && item.thumb}
@@ -889,7 +941,7 @@
                 <div class="app-name">{item.preview}</div>
                 <div class="app-sub">{item.is_binary ? "Image" : "Text"}</div>
               </div>
-              {#if i === selectedIdx}
+              {#if navActive && i === selectedIdx}
                 <span class="enter-tag">↵</span>
               {/if}
             </button>
@@ -907,8 +959,8 @@
             <button
               type="button"
               class="app-card"
-              class:selected={i === selectedIdx}
-              onmouseenter={() => (selectedIdx = i)}
+              class:selected={navActive && i === selectedIdx}
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
               onclick={() => openFileEntry(f)}
             >
               <span class="app-badge" style={f.is_dir ? "background:rgba(250,179,135,0.18);color:#fab387;" : "background:rgba(137,180,250,0.16);color:#89b4fa;"}>
@@ -918,7 +970,7 @@
                 <div class="app-name">{f.name}</div>
                 <div class="app-sub">{shortPath(f.path)}</div>
               </div>
-              {#if i === selectedIdx}
+              {#if navActive && i === selectedIdx}
                 <span class="enter-tag">↵</span>
               {/if}
             </button>
@@ -950,8 +1002,8 @@
             <button
               type="button"
               class="app-card"
-              class:selected={i === selectedIdx}
-              onmouseenter={() => (selectedIdx = i)}
+              class:selected={navActive && i === selectedIdx}
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
               onclick={() => onQuickAction(act.id)}
             >
               <span class="app-badge" style:background={`${act.color}22`} style:color={act.color}>
@@ -961,7 +1013,7 @@
                 <div class="app-name">{act.label}</div>
                 <div class="app-sub mono">{act.cmd}</div>
               </div>
-              {#if i === selectedIdx}
+              {#if navActive && i === selectedIdx}
                 <span class="enter-tag">↵</span>
               {/if}
             </button>
@@ -1011,10 +1063,10 @@
           {#each filteredSnippets as snip, i (snip.id)}
             <div
               class="app-card snip-card"
-              class:selected={i === selectedIdx}
+              class:selected={navActive && i === selectedIdx}
               role="button"
               tabindex="0"
-              onmouseenter={() => (selectedIdx = i)}
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
               onclick={() => onCopyResult(snip.content)}
               onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onCopyResult(snip.content); } }}
             >
@@ -1043,8 +1095,8 @@
             <button
               type="button"
               class="app-card bin-card"
-              class:selected={i === selectedIdx}
-              onmouseenter={() => (selectedIdx = i)}
+              class:selected={navActive && i === selectedIdx}
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
               onclick={() => runInTerminal(bin)}
             >
               <span class="app-badge bin-ico">&gt;_</span>
@@ -1052,41 +1104,72 @@
                 <div class="app-name mono">{bin}</div>
                 <div class="app-sub">{lang === "id" ? "Jalankan di Terminal" : "Run in Terminal"}</div>
               </div>
-              {#if i === selectedIdx}
+              {#if navActive && i === selectedIdx}
                 <span class="enter-tag">↵</span>
               {/if}
             </button>
           {/each}
         </div>
       {/if}
-    {:else if aiLoading || aiAnswer || aiError}
+    {:else if aiLoading || aiMessages.length > 0 || aiError}
       <div class="ai-box">
         <div class="ai-head">
           <span class="ai-badge">✨ AI · {aiModel || "Gemini"}</span>
           <div class="ai-acts">
-            {#if aiAnswer}
-              <button type="button" class="snip-add-btn" onclick={() => onCopyResult(aiAnswer)}>
-                ↵ {lang === "id" ? "Salin" : "Copy"}
-              </button>
-            {/if}
             {#if aiError}
               <button type="button" class="snip-add-btn" onclick={() => onQuickAction("settings")}>
-                {lang === "id" ? "Buka Settings AI" : "Open AI Settings"}
+                {lang === "id" ? "Settings AI" : "AI Settings"}
               </button>
             {/if}
             <button type="button" class="ai-back" onclick={clearAiView}>
-              {lang === "id" ? "Tutup" : "Clear"}
+              {lang === "id" ? "Chat Baru" : "New Chat"}
             </button>
           </div>
         </div>
-        <div class="ai-q">{aiPromptShown}</div>
-        {#if aiLoading}
-          <div class="ai-body muted">{lang === "id" ? "AI sedang berpikir..." : "Thinking..."}</div>
-        {:else if aiError}
-          <div class="ai-body err">{aiError}</div>
-        {:else}
-          <div class="ai-body">{aiAnswer}</div>
-        {/if}
+        <div class="ai-chat" bind:this={aiChatEl}>
+          {#each aiMessages as msg, idx (idx)}
+            <div class="ai-msg" class:user={msg.role === "user"} class:bot={msg.role === "assistant"}>
+              <div class="ai-body">{msg.content}</div>
+              {#if msg.role === "assistant"}
+                <button type="button" class="ai-copy-mini" onclick={() => onCopyResult(msg.content)}>
+                  {lang === "id" ? "Salin" : "Copy"}
+                </button>
+              {/if}
+            </div>
+          {/each}
+          {#if aiLoading}
+            <div class="ai-msg bot"><div class="ai-body muted">{lang === "id" ? "AI sedang berpikir..." : "Thinking..."}</div></div>
+          {/if}
+          {#if aiError}
+            <div class="ai-msg bot"><div class="ai-body err">{aiError}</div></div>
+          {/if}
+        </div>
+        <form
+          class="ai-follow-row"
+          onsubmit={(e) => {
+            e.preventDefault();
+            if (aiFollowup.trim()) void runAskAi(aiFollowup);
+          }}
+        >
+          <input
+            bind:this={aiInputEl}
+            type="text"
+            class="ai-follow-in"
+            placeholder={lang === "id" ? "Tanya lanjutan... (Enter kirim)" : "Ask a follow-up... (Enter to send)"}
+            bind:value={aiFollowup}
+            disabled={aiLoading}
+            onkeydown={(e) => {
+              if (e.key === "Escape") {
+                e.preventDefault();
+                e.stopPropagation();
+                onClose();
+              }
+            }}
+          />
+          <button type="submit" class="snip-add-btn" disabled={aiLoading || !aiFollowup.trim()}>
+            {lang === "id" ? "Kirim" : "Send"}
+          </button>
+        </form>
       </div>
     {:else if isAiPrefix}
       <button type="button" class="instant-card ai-ask" onclick={() => aiPrefixPrompt && void runAskAi(aiPrefixPrompt)}>
@@ -1112,8 +1195,8 @@
         <button
           type="button"
           class="app-card"
-          class:selected={selectedIdx === 0}
-          onmouseenter={() => (selectedIdx = 0)}
+          class:selected={navActive && selectedIdx === 0}
+          onmouseenter={() => { selectedIdx = 0; navActive = true; }}
           onclick={() => {
             const q = query.trim();
             const url = `https://www.google.com/search?q=${encodeURIComponent(q)}`;
@@ -1125,14 +1208,14 @@
             <div class="app-name">{lang === "id" ? "Cari di Google" : "Search Google"}</div>
             <div class="app-sub">"{query.trim()}"</div>
           </div>
-          {#if selectedIdx === 0}<span class="enter-tag">↵</span>{/if}
+          {#if navActive && selectedIdx === 0}<span class="enter-tag">↵</span>{/if}
         </button>
         {#if enableAi}
           <button
             type="button"
             class="app-card"
-            class:selected={selectedIdx === 1}
-            onmouseenter={() => (selectedIdx = 1)}
+            class:selected={navActive && selectedIdx === 1}
+            onmouseenter={() => { selectedIdx = 1; navActive = true; }}
             onclick={() => void runAskAi(query.trim())}
           >
             <span class="app-badge" style="background:rgba(203,166,247,0.2);color:#cba6f7;">✨</span>
@@ -1140,7 +1223,7 @@
               <div class="app-name">{lang === "id" ? "Tanya AI" : "Ask AI"} ({aiModel || "Gemini"})</div>
               <div class="app-sub">"{query.trim()}"</div>
             </div>
-            {#if selectedIdx === 1}<span class="enter-tag">↵</span>{/if}
+            {#if navActive && selectedIdx === 1}<span class="enter-tag">↵</span>{/if}
           </button>
         {/if}
       </div>
@@ -1358,10 +1441,10 @@
   .fallback-hint { font-size: 9.5px; color: #9e9689; font-weight: 600; margin-bottom: 6px; padding: 0 2px; }
   .instant-card.ai-ask { background: rgba(203, 166, 247, 0.14); border-color: rgba(203, 166, 247, 0.4); }
   .ai-box {
-    display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border-radius: 11px;
-    background: rgba(203, 166, 247, 0.1); border: 1px solid rgba(203, 166, 247, 0.34);
+    display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; border-radius: 11px; height: 100%; box-sizing: border-box;
+    background: rgba(203, 166, 247, 0.08); border: 1px solid rgba(203, 166, 247, 0.3);
   }
-  .ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .ai-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-shrink: 0; }
   .ai-badge { font-size: 9.5px; font-weight: 700; color: #cba6f7; }
   .ai-acts { display: inline-flex; align-items: center; gap: 5px; }
   .ai-back {
@@ -1369,9 +1452,34 @@
     color: #9e9689; border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 9.5px; font-weight: 700; cursor: pointer;
   }
   .ai-back:hover { color: #eae2d4; background: rgba(255, 255, 255, 0.14); }
-  .ai-q { font-size: 10px; color: #9e9689; font-style: italic; }
+  .ai-chat {
+    flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px;
+    scrollbar-width: thin; scrollbar-color: rgba(255, 255, 255, 0.16) transparent;
+  }
+  .ai-msg {
+    display: flex; flex-direction: column; gap: 4px; padding: 6px 9px; border-radius: 9px; max-width: 92%;
+  }
+  .ai-msg.user {
+    align-self: flex-end; background: rgba(var(--accent-rgb, 137, 180, 250), 0.18);
+    border: 1px solid rgba(var(--accent-rgb, 137, 180, 250), 0.32);
+  }
+  .ai-msg.bot {
+    align-self: flex-start; background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.09);
+  }
+  .ai-copy-mini {
+    align-self: flex-end; border: none; background: rgba(166, 227, 161, 0.16); color: #a6e3a1;
+    border-radius: 5px; padding: 1px 6px; font: inherit; font-size: 8.5px; font-weight: 700; cursor: pointer;
+  }
+  .ai-copy-mini:hover { background: rgba(166, 227, 161, 0.28); }
+  .ai-follow-row { display: flex; gap: 5px; flex-shrink: 0; }
+  .ai-follow-in {
+    flex: 1; min-width: 0; background: rgba(0, 0, 0, 0.3); border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 7px; padding: 5px 8px; color: #eae2d4; font: inherit; font-size: 10.5px; outline: none;
+  }
+  .ai-follow-in:focus { border-color: #cba6f7; }
   .ai-body {
-    font-size: 11.5px; color: #ffffff; line-height: 1.5; white-space: pre-wrap; word-break: break-word;
+    font-size: 11px; color: #ffffff; line-height: 1.45; white-space: pre-wrap; word-break: break-word;
     user-select: text;
   }
   .ai-body.muted { color: #9e9689; }

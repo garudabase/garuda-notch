@@ -4,8 +4,9 @@ mod platform;
 mod settings;
 
 use models::{
-    AgendaItem, AudioBrightnessState, BtDevice, ClipItem, FastOsdState, NotchSnapshot,
-    ShelfItem, SnippetItem, SystemStats, SystemThemePalette, UserSettings, WifiNetwork,
+    AgendaItem, AiChatMessage, AudioBrightnessState, BtDevice, ClipItem, FastOsdState,
+    NotchSnapshot, ShelfItem, SnippetItem, SystemStats, SystemThemePalette, UserSettings,
+    WifiNetwork,
 };
 use std::process::{Child, Command};
 use std::sync::Mutex;
@@ -1175,11 +1176,12 @@ fn save_snippets(items: Vec<SnippetItem>) -> Result<(), String> {
 }
 
 #[tauri::command]
-async fn ask_ai(prompt: String) -> Result<String, String> {
+async fn ask_ai(prompt: String, history: Option<Vec<AiChatMessage>>) -> Result<String, String> {
     let q = prompt.trim().to_string();
     if q.is_empty() {
         return Err("Prompt is empty".to_string());
     }
+    let hist = history.unwrap_or_default();
     let cfg = settings::load_settings();
     let provider = cfg.ai_provider.trim().to_lowercase();
     let api_key = cfg.ai_api_key.trim().to_string();
@@ -1206,11 +1208,29 @@ async fn ask_ai(prompt: String) -> Result<String, String> {
             let u = format!(
                 "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
             );
+            let mut contents: Vec<serde_json::Value> = hist
+                .iter()
+                .map(|m| {
+                    let role = if m.role == "assistant" || m.role == "model" {
+                        "model"
+                    } else {
+                        "user"
+                    };
+                    serde_json::json!({
+                        "role": role,
+                        "parts": [{ "text": m.content }]
+                    })
+                })
+                .collect();
+            contents.push(serde_json::json!({
+                "role": "user",
+                "parts": [{ "text": q }]
+            }));
             let b = serde_json::json!({
                 "system_instruction": {
-                    "parts": [{ "text": "You are a concise, helpful desktop spotlight assistant. Reply briefly and clearly in the user's language (plain text, max ~6 lines unless code is needed)." }]
+                    "parts": [{ "text": "You are a concise, helpful desktop spotlight assistant. Reply briefly and clearly in the user's language (plain text, max ~8 lines unless code is needed)." }]
                 },
-                "contents": [{ "parts": [{ "text": q }] }]
+                "contents": contents
             })
             .to_string();
             (u, b, Some(format!("x-goog-api-key: {api_key}")))
@@ -1222,12 +1242,18 @@ async fn ask_ai(prompt: String) -> Result<String, String> {
             } else {
                 format!("{base_url}/chat/completions")
             };
+            let mut msgs: Vec<serde_json::Value> = vec![serde_json::json!({
+                "role": "system",
+                "content": "You are a concise, helpful desktop spotlight assistant. Reply briefly and clearly in the user's language."
+            })];
+            for m in &hist {
+                let role = if m.role == "assistant" { "assistant" } else { "user" };
+                msgs.push(serde_json::json!({ "role": role, "content": m.content }));
+            }
+            msgs.push(serde_json::json!({ "role": "user", "content": q }));
             let b = serde_json::json!({
                 "model": model,
-                "messages": [
-                    { "role": "system", "content": "You are a concise, helpful desktop spotlight assistant. Reply briefly and clearly in the user's language." },
-                    { "role": "user", "content": q }
-                ]
+                "messages": msgs
             })
             .to_string();
             let hdr = if api_key.is_empty() {
