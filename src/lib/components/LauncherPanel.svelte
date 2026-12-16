@@ -684,7 +684,8 @@
     const len = getGridLen();
     if (len === 0) return;
 
-    if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey)) {
+    const atEnd = (inputEl?.selectionStart ?? 0) === query.length && (inputEl?.selectionEnd ?? 0) === query.length;
+    if (e.key === "ArrowDown" || (e.key === "Tab" && !e.shiftKey) || (e.key === "ArrowRight" && atEnd)) {
       e.preventDefault();
       navActive = true;
       selectedIdx = 0;
