@@ -1,32 +1,39 @@
-# CONTRIBUTING.md — GarudaNotch
+# Contributing to GarudaNotch
 
-Thanks for contributing to **GarudaNotch** (`garudabase/garuda-notch`).
+Thanks for your interest in contributing to **GarudaNotch**!
 
 ## Prerequisites
-- **Rust** (stable toolchain via `rustup` or system package)
-- **Node.js** ≥ 20 and **pnpm**
-- **OS build dependencies** for Tauri v2 (`webkit2gtk-4.1` / `gtk3` on Linux, WebView2 on Windows, Xcode Command Line Tools on macOS)
+- **Node.js** 20+ and **pnpm**
+- **Rust** toolchain (`cargo`, `rustc`)
+- On Linux (Wayland/Niri): `gtk-layer-shell`, `webkit2gtk-4.1`, `pactl`, `wpctl`, `nmcli`, `bluetoothctl`, `wl-copy`
 
-## Local Development
+## Local Setup
+
 ```bash
+git clone https://github.com/garudabase/garuda-notch.git
+cd garuda-notch
 pnpm install
+```
+
+### Web Preview Mode (Fast UI/UX Iteration)
+```bash
+pnpm dev
+# Open http://localhost:1420/
+```
+All Tauri IPC calls gracefully fall back to sample data in browser preview mode via `safeInvoke()` in `src/lib/ipc.ts`.
+
+### Full Desktop Dev Mode
+```bash
 pnpm tauri dev
 ```
 
-## Required Checks Before Opening a PR
-Every PR must pass:
-```bash
-pnpm build
-cd src-tauri && cargo check && cargo test
-```
+## Guidelines
+1. **Zero Build Warnings:** Ensure `pnpm build` passes with zero Svelte/TypeScript warnings and `cargo check` passes cleanly in `src-tauri/`.
+2. **i18n Support:** Add any new user-facing text to both `EN` and `ID` dictionaries in `src/lib/i18n.ts`.
+3. **Non-blocking UX:** Never use native OS dialogs (like `<input type="color">`) inside the notch WebView, as focus loss (`blur`) collapses the layer-shell window.
+4. **Conventional Commits:** Use clear commit prefixes (`feat:`, `fix:`, `chore:`, `docs:`).
 
-## Engineering & Style Rules
-1. Follow [AGENTS.md](AGENTS.md) and [DESIGN.md](DESIGN.md):
-   - Keep files **≤ 300 LOC** and functions **≤ 45 LOC**.
-   - Place OS-specific code inside `src-tauri/src/platform/{linux,windows,macos}.rs`.
-   - Avoid `.unwrap()` / `.expect()` in runtime Rust paths.
-2. Use **Conventional Commits**:
-   - `feat(scope): ...`
-   - `fix(scope): ...`
-   - `docs(scope): ...`
-   - `refactor(scope): ...`
+## Submitting a Pull Request
+1. Fork the repository and create a feature branch.
+2. Test your changes in both web preview (`pnpm dev`) and desktop build (`pnpm tauri build --no-bundle`).
+3. Open a Pull Request describing what changed and why.

@@ -2,8 +2,25 @@
   <img src="https://raw.githubusercontent.com/garudabase/garudabase/main/docs/assets/logo.svg" alt="GarudaBase" width="64" />
   <h1>GarudaNotch</h1>
   <p><strong>A living Dynamic Island / top notch for Linux (Wayland / Niri), Windows, and macOS</strong><br />Built with <strong>Tauri v2 · Rust · Svelte 5</strong></p>
-  <p>Part of <a href="https://github.com/garudabase">GarudaBase</a></p>
+  <p>
+    <a href="https://github.com/garudabase/garuda-notch/releases/tag/v1.0.0"><img src="https://img.shields.io/badge/release-v1.0.0-89b4fa?style=flat-square" alt="Release v1.0.0" /></a>
+    <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-a6e3a1?style=flat-square" alt="MIT License" /></a>
+    <a href="https://github.com/garudabase"><img src="https://img.shields.io/badge/org-GarudaBase-f59e0b?style=flat-square" alt="GarudaBase" /></a>
+  </p>
 </div>
+
+---
+
+## Screenshots
+
+### Calendar + System & Media
+![GarudaNotch Dashboard — Calendar & System](docs/screenshots/dashboard-system.png)
+
+### Weather + Developer Tools
+![GarudaNotch — Weather & Developer Tools](docs/screenshots/dashboard-tools.png)
+
+### Drag-and-Drop Notch Bar Settings
+![GarudaNotch Settings — Notch Bar](docs/screenshots/settings-notch-bar.png)
 
 ---
 
