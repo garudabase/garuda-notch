@@ -243,7 +243,7 @@
 </script>
 
 {#snippet dialogBody()}
-  <section
+  <div
     class="modal"
     class:standalone
     role="dialog"
@@ -659,7 +659,7 @@
         {/if}
       </div>
     </div>
-  </section>
+  </div>
 {/snippet}
 
 {#if standalone}

@@ -73,15 +73,16 @@
   let killTimer: ReturnType<typeof setTimeout> | undefined;
 
   // Frontend / UI
+  const initialColor = loadHistory()[0] ?? "#89B4FA";
+  const initialHsv = hexToHsv(initialColor);
   let pickingScreen = $state(false);
   let pickerOpen = $state(false);
   let recentColors = $state<string[]>(loadHistory());
-  let pickedColor = $state(loadHistory()[0] ?? "#89B4FA");
-  let initialHsv = hexToHsv(pickedColor);
+  let pickedColor = $state(initialColor);
   let hue = $state(initialHsv.h);
   let sat = $state(initialHsv.s);
   let val = $state(initialHsv.v);
-  let hexDraft = $state(pickedColor);
+  let hexDraft = $state(initialColor);
   let svDragging = false;
   let svEl: HTMLDivElement | undefined = $state();
   let colorFmt = $state<"hex" | "rgb">("hex");

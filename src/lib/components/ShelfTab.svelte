@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   export interface ShelfItem {
     id: number;
@@ -26,12 +27,14 @@
 
   interface Props {
     items: ShelfItem[];
+    lang?: Lang;
     onCopyItem: (item: ShelfItem) => void;
     onRemove: (id: number) => void;
     onClear: () => void;
   }
 
-  let { items, onCopyItem, onRemove, onClear }: Props = $props();
+  let { items, lang = "en", onCopyItem, onRemove, onClear }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 
   function handleDragStart(e: DragEvent, item: ShelfItem) {
     if (!e.dataTransfer) return;
@@ -44,16 +47,16 @@
 
 <div class="shelf-wrap">
   <div class="shelf-head">
-    <span class="title">Drop Shelf ({items.length})</span>
+    <span class="title">{tr("shelf.title")} ({items.length})</span>
     {#if items.length > 0}
-      <button type="button" class="clear-btn" onclick={onClear}>Clear</button>
+      <button type="button" class="clear-btn" onclick={onClear}>{tr("shelf.clear")}</button>
     {/if}
   </div>
 
   {#if items.length === 0}
     <div class="empty">
       <Icon name="shelf" size={20} color="#7a7368" />
-      <span>Drop files, images, or text onto the notch to stash here</span>
+      <span>{tr("shelf.empty")}</span>
     </div>
   {:else}
     <div class="shelf-grid">

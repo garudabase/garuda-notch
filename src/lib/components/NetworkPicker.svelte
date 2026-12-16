@@ -3,18 +3,21 @@
   import { onMount } from "svelte";
   import { safeInvoke, type BtDevice, type WifiNetwork } from "../ipc";
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   interface Props {
     mode: "wifi" | "bt";
     wifiOn: boolean;
     btOn: boolean;
     netSpeed?: string;
+    lang?: Lang;
     onBack: () => void;
     onToggleBtPower: () => void;
     onRefresh: () => void;
   }
 
-  let { mode, wifiOn, btOn, netSpeed = "", onBack, onToggleBtPower, onRefresh }: Props = $props();
+  let { mode, wifiOn, btOn, netSpeed = "", lang = "en", onBack, onToggleBtPower, onRefresh }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 
   let wifiList = $state<WifiNetwork[]>([]);
   let btList = $state<BtDevice[]>([]);
@@ -118,14 +121,14 @@
   <div class="head">
     <button class="back-btn" onclick={onBack}>
       <Icon name="back" size={12} />
-      <span>{mode === "wifi" ? "Wi-Fi Networks" : "Bluetooth Devices"}</span>
+      <span>{mode === "wifi" ? tr("net.wifiTitle") : tr("net.btTitle")}</span>
     </button>
     <div class="head-right">
       {#if errText}<span class="err">{errText}</span>{/if}
       {#if mode === "wifi"}
-        <button class="tog-btn" class:on={localWifiOn} onclick={toggleWifi}>{localWifiOn ? "On" : "Off"}</button>
+        <button class="tog-btn" class:on={localWifiOn} onclick={toggleWifi}>{localWifiOn ? tr("net.on") : tr("net.off")}</button>
       {:else}
-        <button class="tog-btn" class:on={btOn} onclick={() => { onToggleBtPower(); setTimeout(() => void loadList(), 700); }}>{btOn ? "On" : "Off"}</button>
+        <button class="tog-btn" class:on={btOn} onclick={() => { onToggleBtPower(); setTimeout(() => void loadList(), 700); }}>{btOn ? tr("net.on") : tr("net.off")}</button>
       {/if}
     </div>
   </div>
@@ -151,7 +154,7 @@
       {/each}
     {:else if mode === "wifi"}
       {#if wifiList.length === 0}
-        <div class="empty">No Wi-Fi networks found</div>
+        <div class="empty">{tr("net.noWifi")}</div>
       {:else}
         {#each wifiList as net (net.ssid)}
           <div class="item-block">
@@ -159,7 +162,7 @@
               <Icon name="wifi" size={11} color={net.active ? "#a6e3a1" : "#94e2d5"} />
               <span class="name">{net.ssid}</span>
               {#if net.secure}<Icon name="lock" size={9} color="#9e9689" />{/if}
-              <span class="meta">{busyId === net.ssid ? "..." : net.active ? "Connected" : `${net.signal}%`}</span>
+              <span class="meta">{busyId === net.ssid ? "..." : net.active ? tr("net.connected") : `${net.signal}%`}</span>
             </button>
             {#if pwTarget === net.ssid}
               <form class="pw-row" onsubmit={(e) => { e.preventDefault(); void pickWifi(net, password); }}>

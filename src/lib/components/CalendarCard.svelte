@@ -473,7 +473,7 @@
       </div>
     </div>
   {:else}
-    <WeatherTab {weather} city={weatherCity} loading={wxLoading} onRefresh={() => void loadWeather(true)} />
+    <WeatherTab {weather} city={weatherCity} loading={wxLoading} {lang} onRefresh={() => void loadWeather(true)} />
   {/if}
 </section>
 

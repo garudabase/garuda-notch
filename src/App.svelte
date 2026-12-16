@@ -35,6 +35,7 @@
   import TimerPopover from "./lib/components/TimerPopover.svelte";
   import ShelfTab, { type ShelfItem } from "./lib/components/ShelfTab.svelte";
   import ToolsTab from "./lib/components/ToolsTab.svelte";
+  import PowerPanel from "./lib/components/PowerPanel.svelte";
 
   const isSettingsWin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "settings";
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -943,6 +944,7 @@
   />
 {:else}
 <main class="stage">
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
   <div
     role="region"
     aria-label="GarudaNotch"
@@ -984,7 +986,7 @@
           {/each}
         </div>
       {:else if bannerText}
-        <!-- svelte-ignore a11y_no_static_element_interactions -->
+        <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
         <div
           class="compact-row"
           class:clickable-osd={!!bannerActionPath}
@@ -1222,6 +1224,7 @@
                 running={timerRunning}
                 {pomoPhase}
                 autoDnd={pomoAutoDnd}
+                lang={userSettings.language}
                 onToggleAutoDnd={() => (pomoAutoDnd = !pomoAutoDnd)}
                 onStart={startTimer}
                 onTogglePause={() => (timerRunning = !timerRunning)}
@@ -1229,31 +1232,12 @@
                 onClose={() => (timerOpen = false)}
               />
             {:else if powerOpen}
-              <div class="power-panel">
-                <div class="power-head">
-                  <button class="back-link" onclick={() => { confirmPower = null; powerOpen = false; }}>
-                    <Icon name="back" size={12} /> {tr("power.title")}
-                  </button>
-                </div>
-                <div class="power-grid">
-                  <button class="power-card" onclick={() => runPowerAction("lock")}>
-                    <Icon name="lock" size={15} color="#89b4fa" />
-                    <span>{tr("power.lock")}</span>
-                  </button>
-                  <button class="power-card" onclick={() => runPowerAction("suspend")}>
-                    <Icon name="moon" size={15} color="#cba6f7" />
-                    <span>{tr("power.sleep")}</span>
-                  </button>
-                  <button class="power-card warn" onclick={() => runPowerAction("reboot")}>
-                    <Icon name="reboot" size={15} color="#fab387" />
-                    <span>{confirmPower === "reboot" ? tr("power.confirmReboot") : tr("power.reboot")}</span>
-                  </button>
-                  <button class="power-card danger" onclick={() => runPowerAction("poweroff")}>
-                    <Icon name="power" size={15} color="#f38ba8" />
-                    <span>{confirmPower === "poweroff" ? tr("power.confirmOff") : tr("power.shutdown")}</span>
-                  </button>
-                </div>
-              </div>
+              <PowerPanel
+                {confirmPower}
+                lang={userSettings.language}
+                onBack={() => { confirmPower = null; powerOpen = false; }}
+                onAction={runPowerAction}
+              />
             {:else}
               <nav class="tabs" onwheel={handleTabsWheel}>
                 {#each visibleRightTabs as tab (tab.id)}
@@ -1315,6 +1299,7 @@
                           batteryPercent={stats.battery_percent}
                           batteryStatus={stats.battery_status}
                           {powerProfile}
+                          lang={userSettings.language}
                           onToggleMute={() => { muted = !muted; void safeInvoke("toggle_mute"); }}
                           onVolumeChange={(v) => { volume = v; void safeInvoke("set_volume", { volume: v }); }}
                           onBrightnessChange={(b) => { const safe = Math.max(5, b); brightness = safe; void safeInvoke("set_brightness", { brightness: safe }); }}
@@ -1330,8 +1315,8 @@
                         <NotificationsPage
                           items={notifications}
                           {dnd}
+                          lang={userSettings.language}
                           onToggleDnd={() => patchSettings({ dnd: !dnd })}
-                          onOpenSettings={openSettings}
                           onClearAll={() => (notifications = [])}
                           onRemove={(id) => (notifications = notifications.filter((n) => n.id !== id))}
                           onActivate={(item) => {
@@ -1346,6 +1331,7 @@
                           {caffeine}
                           {darkMode}
                           {dnd}
+                          lang={userSettings.language}
                           onCyclePower={() => void cyclePower()}
                           onToggleCaffeine={async () => {
                             const next = await safeInvoke<boolean>("toggle_caffeine");
@@ -1369,10 +1355,11 @@
                           }}
                         />
                       {:else if tab.id === "privacy"}
-                        <PrivacyTab {micApps} {camApps} {screenShareApps} {scratchpadCount} />
+                        <PrivacyTab {micApps} {camApps} {screenShareApps} {scratchpadCount} lang={userSettings.language} />
                       {:else if tab.id === "shelf"}
                         <ShelfTab
                           items={shelfItems}
+                          lang={userSettings.language}
                           onCopyItem={async (item) => {
                             if (inTauri) {
                               if (item.kind === "image") {
@@ -1427,6 +1414,7 @@
     y={ctxMenu.y}
     {notchStyle}
     {dnd}
+    lang={userSettings.language}
     onClose={closeCtxMenu}
     onToggleStyle={() => patchSettings({ notch_style: notchStyle === "black" ? "theme" : "black" })}
     onToggleDnd={() => patchSettings({ dnd: !dnd })}
@@ -1529,20 +1517,6 @@
   .icon-btn.active { background: rgba(137, 180, 250, 0.2); border-color: rgba(137, 180, 250, 0.35); color: #89b4fa; }
   .icon-btn.power-btn { color: #f38ba8; }
   .icon-btn.power-btn:hover, .icon-btn.power-btn.active { background: rgba(243, 139, 168, 0.22); border-color: rgba(243, 139, 168, 0.38); color: #f38ba8; }
-
-  .power-panel { flex: 1; display: flex; flex-direction: column; gap: 8px; animation: fadeIn 150ms ease-out; }
-  .power-head { display: flex; align-items: center; }
-  .back-link { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
-  .power-grid { flex: 1; display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .power-card {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
-    background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 10px; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700;
-    cursor: pointer; transition: background 120ms;
-  }
-  .power-card:hover { background: rgba(255, 255, 255, 0.15); }
-  .power-card.warn { color: #fab387; }
-  .power-card.danger { color: #f38ba8; }
 
   .tabs {
     display: flex; align-items: center; gap: 3px;

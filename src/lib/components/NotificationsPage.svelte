@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   export interface NotifItem {
     id: number;
@@ -13,29 +14,31 @@
   interface Props {
     items: NotifItem[];
     dnd: boolean;
+    lang?: Lang;
     onToggleDnd: () => void;
     onClearAll: () => void;
     onRemove: (id: number) => void;
     onActivate: (item: NotifItem) => void;
   }
 
-  let { items, dnd, onToggleDnd, onClearAll, onRemove, onActivate }: Props = $props();
+  let { items, dnd, lang = "en", onToggleDnd, onClearAll, onRemove, onActivate }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 </script>
 
 <div class="notif-wrap">
   <div class="notif-head">
-    <span class="title">Notifications ({items.length})</span>
+    <span class="title">{tr("notifPage.title")} ({items.length})</span>
     <div class="head-btns">
       <button class="btn" class:dnd-on={dnd} onclick={onToggleDnd}>
-        {dnd ? "DND On" : "DND Off"}
+        {dnd ? tr("notifPage.dndOn") : tr("notifPage.dndOff")}
       </button>
-      <button class="btn" onclick={onClearAll}>Clear</button>
+      <button class="btn" onclick={onClearAll}>{tr("notifPage.clear")}</button>
     </div>
   </div>
 
   <div class="notif-list">
     {#if items.length === 0}
-      <div class="empty">No notifications yet</div>
+      <div class="empty">{tr("notifPage.empty")}</div>
     {:else}
       {#each items as item (item.id)}
         <div class="notif-card" role="button" tabindex="0" onclick={() => onActivate(item)} onkeydown={(e) => e.key === "Enter" && onActivate(item)}>

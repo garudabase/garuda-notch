@@ -2,12 +2,14 @@
   import { safeInvoke, type AppAudioStream, type ClipItem } from "../ipc";
   import Icon from "./Icon.svelte";
   import Slider from "./Slider.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   interface Props {
     powerProfile: "balanced" | "performance" | "power-saver";
     caffeine: boolean;
     darkMode: boolean;
     dnd: boolean;
+    lang?: Lang;
     onCyclePower: () => void;
     onToggleCaffeine: () => void;
     onToggleDark: () => void;
@@ -17,9 +19,10 @@
   }
 
   let {
-    powerProfile, caffeine, darkMode, dnd,
+    powerProfile, caffeine, darkMode, dnd, lang = "en",
     onCyclePower, onToggleCaffeine, onToggleDark, onToggleDnd, onOpenSettings = () => {}, onActionToast,
   }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 
   let subView = $state<"main" | "clip" | "mixer">("main");
   let clips = $state<ClipItem[]>([]);
@@ -93,42 +96,42 @@
     <div class="toggles-grid">
       <button class="tile" onclick={onCyclePower}>
         <Icon name="cpu" size={16} color="#89b4fa" />
-        <span>{powerProfile === "performance" ? "Perf" : powerProfile === "power-saver" ? "Saver" : "Balanced"}</span>
+        <span>{powerProfile === "performance" ? tr("act.perf") : powerProfile === "power-saver" ? tr("act.saver") : tr("act.balanced")}</span>
       </button>
       <button class="tile" class:active={caffeine} onclick={onToggleCaffeine}>
         <Icon name="caffeine" size={16} color={caffeine ? "#cba6f7" : "#eae2d4"} />
-        <span>{caffeine ? "Awake" : "Caffeine"}</span>
+        <span>{caffeine ? tr("act.awake") : tr("act.caffeine")}</span>
       </button>
       <button class="tile" onclick={onToggleDark}>
         <Icon name={darkMode ? "moon" : "sun"} size={16} color="#f9e2af" />
-        <span>{darkMode ? "Dark" : "Light"}</span>
+        <span>{darkMode ? tr("act.dark") : tr("act.light")}</span>
       </button>
       <button class="tile" onclick={() => onActionToast("Screenshot Saved!")}>
         <Icon name="shot" size={16} color="#94e2d5" />
-        <span>Shot</span>
+        <span>{tr("act.shot")}</span>
       </button>
       <button class="tile" onclick={openClipView}>
         <Icon name="clip" size={16} color="#74c7ec" />
-        <span>Clip</span>
+        <span>{tr("act.clip")}</span>
       </button>
       <button class="tile" onclick={openMixerView}>
         <Icon name="sliders" size={16} color="#cba6f7" />
-        <span>Mixer</span>
+        <span>{tr("act.mixer")}</span>
       </button>
       <button class="tile" class:dnd-active={dnd} onclick={onToggleDnd}>
         <Icon name="bell" size={16} color={dnd ? "#f38ba8" : "#f9e2af"} />
-        <span>{dnd ? "DND On" : "DND"}</span>
+        <span>{dnd ? tr("act.dndOn") : tr("act.dnd")}</span>
       </button>
       <button class="tile" onclick={onOpenSettings}>
         <Icon name="settings" size={16} color="#a6e3a1" />
-        <span>Prefs</span>
+        <span>{tr("act.prefs")}</span>
       </button>
     </div>
   </div>
 {:else if subView === "mixer"}
   <div class="sub-wrap">
     <div class="row-between">
-      <button class="link-btn icon-row" onclick={() => (subView = "main")}><Icon name="back" size={12} /> App Volume Mixer ({appStreams.length})</button>
+      <button class="link-btn icon-row" onclick={() => (subView = "main")}><Icon name="back" size={12} /> {tr("act.mixerTitle")} ({appStreams.length})</button>
     </div>
     <div class="clip-list" onwheel={(e) => e.stopPropagation()}>
       {#if mixerLoading}
@@ -136,7 +139,7 @@
           <div class="clip-row skel"><span class="sk" style:width={`${[65, 80, 52][i]}%`}></span></div>
         {/each}
       {:else if appStreams.length === 0}
-        <div class="empty">No active audio streams</div>
+        <div class="empty">{tr("act.noStreams")}</div>
       {:else}
         {#each appStreams as stream (stream.id)}
           <div class="mix-row">
@@ -145,7 +148,7 @@
                 <Icon name={stream.muted ? "muted" : "volume"} size={11} color={stream.muted ? "#f38ba8" : "#cba6f7"} />
                 <span>{stream.app}</span>
               </button>
-              <span class="mix-pct">{stream.muted ? "Muted" : `${stream.volume}%`}</span>
+              <span class="mix-pct">{stream.muted ? tr("act.muted") : `${stream.volume}%`}</span>
             </div>
             <Slider
               value={stream.muted ? 0 : stream.volume}
@@ -162,8 +165,8 @@
 {:else}
   <div class="sub-wrap">
     <div class="row-between">
-      <button class="link-btn icon-row" onclick={() => (subView = "main")}><Icon name="back" size={12} /> Clipboard ({clips.length})</button>
-      {#if clips.length > 0}<button class="mini-btn" onclick={wipeClips}>Wipe</button>{/if}
+      <button class="link-btn icon-row" onclick={() => (subView = "main")}><Icon name="back" size={12} /> {tr("act.clipTitle")} ({clips.length})</button>
+      {#if clips.length > 0}<button class="mini-btn" onclick={wipeClips}>{tr("act.wipe")}</button>{/if}
     </div>
     <div class="clip-list" onwheel={(e) => e.stopPropagation()}>
       {#if clipLoading}

@@ -3,6 +3,7 @@
   import NetworkPicker from "./NetworkPicker.svelte";
   import Slider from "./Slider.svelte";
   import StatsDetail from "./StatsDetail.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   interface Props {
     cpuPercent: number;
@@ -25,6 +26,7 @@
     batteryPercent: number;
     batteryStatus: string;
     powerProfile: "balanced" | "performance" | "power-saver";
+    lang?: Lang;
     onToggleMute: () => void;
     onVolumeChange: (v: number) => void;
     onBrightnessChange: (b: number) => void;
@@ -40,9 +42,10 @@
   let {
     cpuPercent, cpuTemp, cpuName, ramText, diskText, wifiSsid, netSpeed,
     btOn, btDevice, volume, muted, brightness, mediaTitle, mediaArtist, mediaArt = "", mediaPlaying,
-    mediaProgress, batteryPercent, batteryStatus, powerProfile,
+    mediaProgress, batteryPercent, batteryStatus, powerProfile, lang = "en",
     onToggleMute, onVolumeChange, onBrightnessChange, onCyclePower, onToggleBt, onMediaPlayPause, onMediaPrev, onMediaNext, onSeek, onRefresh = () => {},
   }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 
   let pickerMode = $state<"wifi" | "bt" | null>(null);
   let mediaFocus = $state(false);
@@ -81,6 +84,7 @@
     wifiOn={wifiSsid !== "Disconnected"}
     {btOn}
     {netSpeed}
+    {lang}
     onBack={() => (pickerMode = null)}
     onToggleBtPower={onToggleBt}
     {onRefresh}
@@ -93,14 +97,14 @@
     {/if}
     <div class="focus-head">
       <button class="back-btn" onclick={() => (mediaFocus = false)}>
-        <Icon name="back" size={12} /> Now Playing
+        <Icon name="back" size={12} /> {tr("sys.nowPlaying")}
       </button>
       <div class="focus-status">
         {#if mediaPlaying}
           <span class="focus-eq" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
-          <span>Playing</span>
+          <span>{tr("sys.playing")}</span>
         {:else}
-          <span>Paused</span>
+          <span>{tr("sys.paused")}</span>
         {/if}
       </div>
     </div>
@@ -156,6 +160,7 @@
     {cpuName}
     {ramText}
     {diskText}
+    {lang}
     onClose={() => (statDetailOpen = false)}
   />
 {:else}

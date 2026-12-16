@@ -1,5 +1,6 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   export interface WeatherData {
     temp: number;
@@ -18,10 +19,12 @@
     weather: WeatherData | null;
     city: string;
     loading: boolean;
+    lang?: Lang;
     onRefresh: () => void;
   }
 
-  let { weather, city, loading, onRefresh }: Props = $props();
+  let { weather, city, loading, lang = "en", onRefresh }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
   let mode = $state<"hourly" | "daily">("hourly");
 
   function wxKind(code: number): "sun" | "partly" | "cloud" | "fog" | "rain" | "snow" | "storm" {
@@ -36,13 +39,13 @@
 
   function wxLabel(code: number): string {
     const k = wxKind(code);
-    if (k === "sun") return "Clear";
-    if (k === "partly") return "Partly Cloudy";
-    if (k === "cloud") return "Cloudy";
-    if (k === "fog") return "Foggy";
-    if (k === "rain") return "Rainy";
-    if (k === "snow") return "Snow";
-    return "Storm";
+    if (k === "sun") return tr("wx.sun");
+    if (k === "partly") return tr("wx.partly");
+    if (k === "cloud") return tr("wx.cloud");
+    if (k === "fog") return tr("wx.fog");
+    if (k === "rain") return tr("wx.rain");
+    if (k === "snow") return tr("wx.snow");
+    return tr("wx.storm");
   }
 
   const mood = $derived(weather ? wxKind(weather.code) : "partly");
@@ -89,9 +92,9 @@
     </div>
     <div class="acts">
       <button class="pill-btn" onclick={() => (mode = mode === "hourly" ? "daily" : "hourly")}>
-        {mode === "hourly" ? "Hourly" : "3-Day"}
+        {mode === "hourly" ? tr("wx.hourly") : tr("wx.daily")}
       </button>
-      <button class="ico-btn" onclick={onRefresh} title="Refresh" aria-label="Refresh weather">
+      <button class="ico-btn" onclick={onRefresh} title={tr("tools.refresh")} aria-label="Refresh weather">
         <Icon name="reboot" size={11} />
       </button>
     </div>
@@ -100,7 +103,7 @@
   <div class="hero">
     <div class="hero-left">
       <span class="temp">{weather ? `${weather.temp}°` : "--°"}</span>
-      <span class="cond">{weather ? wxLabel(weather.code) : (loading ? "Updating..." : "Offline")}</span>
+      <span class="cond">{weather ? wxLabel(weather.code) : (loading ? tr("wx.updating") : tr("wx.offline"))}</span>
     </div>
     {#if weather}
       <div class="hero-ico">{@render wxIcon(weather.code, 38)}</div>
@@ -109,7 +112,7 @@
 
   {#if weather}
     <div class="meta-line">
-      <span>Feels {weather.feels}°</span>
+      <span>{tr("wx.feels")} {weather.feels}°</span>
       <span>·</span>
       <span>{weather.humidity}%</span>
       <span>·</span>

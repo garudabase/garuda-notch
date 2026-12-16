@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { safeInvoke, type DiskPart, type ProcInfo, type ProcessMonitor } from "../ipc";
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   interface Props {
     cpuPercent: number;
@@ -9,10 +10,12 @@
     cpuName: string;
     ramText: string;
     diskText: string;
+    lang?: Lang;
     onClose: () => void;
   }
 
-  let { cpuPercent, cpuTemp, cpuName, ramText, diskText, onClose }: Props = $props();
+  let { cpuPercent, cpuTemp, cpuName, ramText, diskText, lang = "en", onClose }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
   let sortBy = $state<"cpu" | "ram">("cpu");
   let confirmPid = $state<number | null>(null);
   let confirmTimer: ReturnType<typeof setTimeout> | undefined;
@@ -72,7 +75,7 @@
 <div class="detail-wrap">
   <div class="head">
     <button class="back-btn" onclick={onClose}>
-      <Icon name="back" size={12} /> System Monitor
+      <Icon name="back" size={12} /> {tr("sys.monitor")}
     </button>
     <span class="cpu-chip">{cpuName}</span>
   </div>
@@ -106,7 +109,7 @@
   <div class="bottom-2" onwheel={(e) => e.stopPropagation()}>
     <div class="panel">
       <div class="p-head">
-        <span>Top Processes</span>
+        <span>{tr("sys.topProcs")}</span>
         <span class="sort-btns">
           <button type="button" class:on={sortBy === "cpu"} onclick={() => (sortBy = "cpu")}>CPU{sortBy === "cpu" ? "↓" : ""}</button>
           <button type="button" class:on={sortBy === "ram"} onclick={() => (sortBy = "ram")}>RAM{sortBy === "ram" ? "↓" : ""}</button>
@@ -124,7 +127,7 @@
               title={confirmPid === p.pid ? "Click again to kill" : `Kill ${p.name} (${p.pid})`}
               onclick={() => void handleKill(p.pid)}
             >
-              {#if confirmPid === p.pid}Kill?{:else}<Icon name="close" size={9} />{/if}
+              {#if confirmPid === p.pid}{tr("sys.killConfirm")}{:else}<Icon name="close" size={9} />{/if}
             </button>
           </span>
         </div>
@@ -132,7 +135,7 @@
     </div>
 
     <div class="panel">
-      <div class="p-head"><span>Partitions</span><span>Used</span></div>
+      <div class="p-head"><span>{tr("sys.partitions")}</span><span>{tr("sys.used")}</span></div>
       {#each disks as d (d.mount)}
         <div class="d-item">
           <div class="p-row">

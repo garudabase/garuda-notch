@@ -1,11 +1,13 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   interface Props {
     x: number;
     y: number;
     notchStyle: "black" | "theme";
     dnd: boolean;
+    lang?: Lang;
     onClose: () => void;
     onToggleStyle: () => void;
     onToggleDnd: () => void;
@@ -19,6 +21,7 @@
     y,
     notchStyle,
     dnd,
+    lang = "en",
     onClose,
     onToggleStyle,
     onToggleDnd,
@@ -26,6 +29,7 @@
     onReload,
     onQuit,
   }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 
   const safeX = $derived(Math.min(x, Math.max(12, window.innerWidth - 184)));
   const safeY = $derived(Math.min(y, Math.max(12, window.innerHeight - 210)));
@@ -48,24 +52,24 @@
   >
     <button role="menuitem" onclick={() => { onToggleStyle(); onClose(); }}>
       <Icon name="palette" size={12} color="#89b4fa" />
-      <span>Style: {notchStyle === "black" ? "Black" : "Theme"}</span>
+      <span>{tr("ctx.style")}: {notchStyle === "black" ? tr("ctx.black") : tr("ctx.theme")}</span>
     </button>
     <button role="menuitem" onclick={() => { onToggleDnd(); onClose(); }}>
       <Icon name="bell" size={12} color={dnd ? "#f38ba8" : "#f9e2af"} />
-      <span>DND: {dnd ? "On" : "Off"}</span>
+      <span>DND: {dnd ? tr("net.on") : tr("net.off")}</span>
     </button>
     <div class="sep"></div>
     <button role="menuitem" onclick={() => { onOpenSettings(); onClose(); }}>
       <Icon name="settings" size={12} color="#cba6f7" />
-      <span>Settings…</span>
+      <span>{tr("ctx.settings")}</span>
     </button>
     <button role="menuitem" onclick={() => { onReload(); onClose(); }}>
       <Icon name="reboot" size={12} color="#94e2d5" />
-      <span>Reload UI</span>
+      <span>{tr("ctx.reload")}</span>
     </button>
     <button role="menuitem" class="danger" onclick={() => { onQuit(); onClose(); }}>
       <Icon name="power" size={12} color="#f38ba8" />
-      <span>Quit</span>
+      <span>{tr("ctx.quit")}</span>
     </button>
   </div>
 </div>

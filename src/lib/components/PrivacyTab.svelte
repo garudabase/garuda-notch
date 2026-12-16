@@ -1,50 +1,53 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   interface Props {
     micApps: string[];
     camApps: string[];
     screenShareApps?: string[];
     scratchpadCount?: number;
+    lang?: Lang;
   }
 
-  let { micApps, camApps, screenShareApps = [], scratchpadCount = 0 }: Props = $props();
+  let { micApps, camApps, screenShareApps = [], scratchpadCount = 0, lang = "en" }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 </script>
 
 <div class="privacy-wrap">
   <div class="grid-2">
     <div class="card" class:mic-on={micApps.length > 0}>
       <div class="row">
-        <span class="title icon-row"><Icon name="mic" size={12} color="#fab387" /> Mic</span>
-        <span class="badge" class:mic={micApps.length > 0}>{micApps.length > 0 ? "In Use" : "Idle"}</span>
+        <span class="title icon-row"><Icon name="mic" size={12} color="#fab387" /> {tr("priv.mic")}</span>
+        <span class="badge" class:mic={micApps.length > 0}>{micApps.length > 0 ? tr("priv.inUse") : tr("priv.idle")}</span>
       </div>
-      <div class="sub">{micApps.length > 0 ? micApps.join(", ") : "Idle"}</div>
+      <div class="sub">{micApps.length > 0 ? micApps.join(", ") : tr("priv.idle")}</div>
     </div>
 
     <div class="card" class:cam-on={camApps.length > 0}>
       <div class="row">
-        <span class="title icon-row"><Icon name="cam" size={12} color="#a6e3a1" /> Camera</span>
-        <span class="badge" class:cam={camApps.length > 0}>{camApps.length > 0 ? "In Use" : "Idle"}</span>
+        <span class="title icon-row"><Icon name="cam" size={12} color="#a6e3a1" /> {tr("priv.cam")}</span>
+        <span class="badge" class:cam={camApps.length > 0}>{camApps.length > 0 ? tr("priv.inUse") : tr("priv.idle")}</span>
       </div>
-      <div class="sub">{camApps.length > 0 ? camApps.join(", ") : "Idle"}</div>
+      <div class="sub">{camApps.length > 0 ? camApps.join(", ") : tr("priv.idle")}</div>
     </div>
   </div>
 
   <div class="grid-2">
     <div class="card" class:share-on={screenShareApps.length > 0}>
       <div class="row">
-        <span class="title icon-row"><Icon name="screen" size={12} color="#f38ba8" /> Screen Share</span>
-        <span class="badge" class:share={screenShareApps.length > 0}>{screenShareApps.length > 0 ? "Live" : "Off"}</span>
+        <span class="title icon-row"><Icon name="screen" size={12} color="#f38ba8" /> {tr("priv.share")}</span>
+        <span class="badge" class:share={screenShareApps.length > 0}>{screenShareApps.length > 0 ? tr("priv.live") : tr("priv.off")}</span>
       </div>
-      <div class="sub">{screenShareApps.length > 0 ? screenShareApps.join(", ") : "Not sharing"}</div>
+      <div class="sub">{screenShareApps.length > 0 ? screenShareApps.join(", ") : tr("priv.notSharing")}</div>
     </div>
 
     <div class="card" class:scratch-on={scratchpadCount > 0}>
       <div class="row">
-        <span class="title icon-row"><Icon name="scratchpad" size={12} color="#cba6f7" /> Scratchpad</span>
-        <span class="badge" class:scratch={scratchpadCount > 0}>{scratchpadCount > 0 ? `${scratchpadCount} hidden` : "Empty"}</span>
+        <span class="title icon-row"><Icon name="scratchpad" size={12} color="#cba6f7" /> {tr("priv.scratchpad")}</span>
+        <span class="badge" class:scratch={scratchpadCount > 0}>{scratchpadCount > 0 ? `${scratchpadCount} ${tr("priv.hidden")}` : tr("priv.empty")}</span>
       </div>
-      <div class="sub">{scratchpadCount > 0 ? "Niri scratchpad active" : "No hidden windows"}</div>
+      <div class="sub">{scratchpadCount > 0 ? tr("priv.scratchActive") : tr("priv.noHidden")}</div>
     </div>
   </div>
 </div>

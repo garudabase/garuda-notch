@@ -1,11 +1,13 @@
 <script lang="ts">
   import Icon from "./Icon.svelte";
+  import { t, type I18nKey, type Lang } from "../i18n";
 
   interface Props {
     seconds: number;
     running: boolean;
     pomoPhase: "focus" | "break" | null;
     autoDnd: boolean;
+    lang?: Lang;
     onToggleAutoDnd: () => void;
     onStart: (mins: number, phase?: "focus" | "break" | null) => void;
     onTogglePause: () => void;
@@ -14,9 +16,10 @@
   }
 
   let {
-    seconds, running, pomoPhase, autoDnd,
+    seconds, running, pomoPhase, autoDnd, lang = "en",
     onToggleAutoDnd, onStart, onTogglePause, onReset, onClose,
   }: Props = $props();
+  const tr = (k: I18nKey) => t(lang, k);
 
   const PRESETS = [1, 5, 15, 25, 45];
   let customMins = $state(10);
@@ -52,7 +55,7 @@
 
 <div class="timer-panel">
   <div class="head">
-    <button class="back-link" onclick={onClose}><Icon name="back" size={12} /> Timer & Pomodoro</button>
+    <button class="back-link" onclick={onClose}><Icon name="back" size={12} /> {tr("timer.title")}</button>
     <span class="status-pill" class:active={running} class:focus={pomoPhase === "focus"} class:brk={pomoPhase === "break"}>{statusLabel}</span>
   </div>
 
@@ -65,7 +68,7 @@
         <button type="button" class="step-btn" onclick={() => stepMins(5)} aria-label="Increase 5 minutes">+</button>
       </div>
       <span class="unit">m</span>
-      <button class="start-btn" type="submit">Start</button>
+      <button class="start-btn" type="submit">{tr("timer.start")}</button>
     </form>
   </div>
 
@@ -74,7 +77,7 @@
     <button class="pomo-btn brk" onclick={() => onStart(5, "break")}>Break 5m</button>
     <button class="pomo-btn brk" onclick={() => onStart(15, "break")}>Long 15m</button>
     <button class="pomo-btn dnd-opt" class:on={autoDnd} onclick={onToggleAutoDnd} title="Auto-enable DND during Focus">
-      <Icon name="bell" size={10} /> {autoDnd ? "Auto DND" : "DND Off"}
+      <Icon name="bell" size={10} /> {autoDnd ? tr("timer.autoDnd") : tr("timer.dndOff")}
     </button>
   </div>
 
@@ -87,11 +90,11 @@
   <div class="controls">
     <button class="ctrl" disabled={seconds === 0} onclick={onTogglePause}>
       <Icon name={running ? "pause" : "play"} size={11} />
-      <span>{running ? "Pause" : "Resume"}</span>
+      <span>{running ? tr("timer.pause") : tr("timer.resume")}</span>
     </button>
     <button class="ctrl danger" disabled={seconds === 0} onclick={onReset}>
       <Icon name="close" size={11} />
-      <span>Reset</span>
+      <span>{tr("timer.reset")}</span>
     </button>
   </div>
 </div>
