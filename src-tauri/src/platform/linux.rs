@@ -75,25 +75,23 @@ pub fn apply_native_hints(window: &WebviewWindow) {
 }
 
 /// Updates Wayland input pass-through region and keyboard focus mode without resizing.
-pub fn set_input_expanded(window: &WebviewWindow, expanded: bool, exclusive: bool) {
+pub fn set_input_expanded(window: &WebviewWindow, expanded: bool, _exclusive: bool) {
     if let Ok(gtk_win) = window.gtk_window() {
         let win: &gtk::Window = gtk_win.upcast_ref();
         apply_input_region(win, expanded);
         let stash = ToGlibPtr::<*mut gtk::ffi::GtkWindow>::to_glib_none(win);
         let ptr: *mut c_void = stash.0 as *mut c_void;
-        let mode = if !expanded {
-            KEYBOARD_NONE
-        } else if exclusive {
+        let mode = if expanded {
             KEYBOARD_EXCLUSIVE
         } else {
-            KEYBOARD_ON_DEMAND
+            KEYBOARD_NONE
         };
         unsafe {
             if gtk_layer_is_supported() != 0 {
                 gtk_layer_set_keyboard_mode(ptr, mode);
             }
         }
-        if expanded && exclusive {
+        if expanded {
             let _ = window.set_focus();
         }
     }
