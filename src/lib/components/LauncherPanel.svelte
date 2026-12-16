@@ -14,7 +14,6 @@
   import { type Lang } from "../i18n";
   import type { IconName } from "../icons/paths";
   import Icon from "./Icon.svelte";
-  import GarudaLogo from "./GarudaLogo.svelte";
 
   export type LauncherMode = LauncherModeId;
 
@@ -634,8 +633,7 @@
 
 <div class="launcher-wrap">
   <div class="search-bar">
-    <GarudaLogo size={13} />
-    <Icon name="search" size={13} color="#89b4fa" />
+    <Icon name="search" size={13} color="var(--accent, #89b4fa)" />
     <input
       bind:this={inputEl}
       class="search-in"
