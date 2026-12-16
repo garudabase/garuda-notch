@@ -1,21 +1,66 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { safeInvoke, type DesktopApp } from "../ipc";
+  import { convertUnit } from "../tools";
+  import { EMOJIS } from "../emojis";
   import { type Lang } from "../i18n";
+  import type { IconName } from "../icons/paths";
   import Icon from "./Icon.svelte";
   import GarudaLogo from "./GarudaLogo.svelte";
 
+  export type LauncherMode = "apps" | "emoji" | "translate";
+
+  export type QuickActionId =
+    | "lock"
+    | "sleep"
+    | "reboot"
+    | "poweroff"
+    | "dnd"
+    | "caffeine"
+    | "shot"
+    | "clip"
+    | "mixer"
+    | "settings"
+    | "tools";
+
   interface Props {
+    mode?: LauncherMode;
     lang?: Lang;
     terminalApp?: string;
+    onModeChange: (next: LauncherMode) => void;
     onClose: () => void;
     onLaunchExec: (name: string, exec: string) => void;
     onCopyResult: (val: string) => void;
+    onQuickAction: (action: QuickActionId) => void;
   }
 
-  let { lang = "en", terminalApp = "kitty", onClose, onLaunchExec, onCopyResult }: Props = $props();
+  let {
+    mode = "apps",
+    lang = "en",
+    terminalApp = "kitty",
+    onModeChange,
+    onClose,
+    onLaunchExec,
+    onCopyResult,
+    onQuickAction,
+  }: Props = $props();
+
+  const QUICK_ACTIONS: Array<{ id: QuickActionId; cmd: string; label: string; icon: IconName; color: string }> = [
+    { id: "lock", cmd: "!lock", label: "Lock Screen", icon: "lock", color: "#89b4fa" },
+    { id: "sleep", cmd: "!sleep", label: "Suspend / Sleep", icon: "moon", color: "#cba6f7" },
+    { id: "shot", cmd: "!shot", label: "Take Screenshot", icon: "shot", color: "#94e2d5" },
+    { id: "dnd", cmd: "!dnd", label: "Toggle Do Not Disturb", icon: "bell", color: "#f38ba8" },
+    { id: "caffeine", cmd: "!caffeine", label: "Toggle Caffeine", icon: "caffeine", color: "#f9e2af" },
+    { id: "clip", cmd: "!clip", label: "Open Clipboard", icon: "clip", color: "#74c7ec" },
+    { id: "mixer", cmd: "!mixer", label: "Open Audio & Mixer", icon: "sliders", color: "#cba6f7" },
+    { id: "tools", cmd: "!tools", label: "Open Developer Tools", icon: "tools", color: "#a6e3a1" },
+    { id: "settings", cmd: "!settings", label: "Open Settings", icon: "settings", color: "#a6e3a1" },
+    { id: "reboot", cmd: "!reboot", label: "Reboot System", icon: "reboot", color: "#fab387" },
+    { id: "poweroff", cmd: "!poweroff", label: "Shut Down", icon: "power", color: "#f38ba8" },
+  ];
 
   const RECENT_KEY = "garuda-notch-recent-apps";
+  const RECENT_EMOJI_KEY = "garuda-notch-recent-emojis";
   const SAMPLE_APPS: DesktopApp[] = [
     { name: "Firefox", exec: "firefox", icon: "", comment: "Browse the World Wide Web", keywords: "browser web internet" },
     { name: "Kitty", exec: "kitty", icon: "", comment: "Fast, feature-rich GPU based terminal", keywords: "terminal shell console" },
@@ -43,10 +88,89 @@
   let apps = $state<DesktopApp[]>(SAMPLE_APPS);
   let pathBins = $state<string[]>(SAMPLE_BINS);
   let recentNames = $state<string[]>(loadRecent());
+  let recentEmojis = $state<string[]>(
+    (() => {
+      try {
+        const raw = localStorage.getItem(RECENT_EMOJI_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    })(),
+  );
   let query = $state("");
   let selectedIdx = $state(0);
   let inputEl: HTMLInputElement | undefined = $state();
   let gridEl: HTMLDivElement | undefined = $state();
+
+  // Translate state
+  let trDir = $state<"id-en" | "en-id">("id-en");
+  let trOut = $state("");
+  let trLoading = $state(false);
+  let trErr = $state("");
+  let trTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const filteredEmojis = $derived.by(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) {
+      const recMap = new Map(recentEmojis.map((e, i) => [e, i]));
+      return [...EMOJIS].sort((a, b) => (recMap.get(a.e) ?? 999) - (recMap.get(b.e) ?? 999));
+    }
+    return EMOJIS.filter((item) => item.k.includes(q) || item.e === q);
+  });
+
+  $effect(() => {
+    void mode;
+    query = "";
+    selectedIdx = 0;
+    trOut = "";
+    trErr = "";
+    setTimeout(() => inputEl?.focus(), 15);
+  });
+
+  $effect(() => {
+    if (mode !== "translate") return;
+    const text = query.trim();
+    const dir = trDir;
+    if (trTimer) clearTimeout(trTimer);
+    if (!text) {
+      trOut = "";
+      trErr = "";
+      trLoading = false;
+      return;
+    }
+    trLoading = true;
+    trErr = "";
+    trTimer = setTimeout(async () => {
+      const [sl, tl] = dir === "id-en" ? ["id", "en"] : ["en", "id"];
+      try {
+        const res = await fetch(
+          `https://translate.googleapis.com/translate_a/single?client=gtx&sl=${sl}&tl=${tl}&dt=t&q=${encodeURIComponent(text)}`,
+        );
+        const data = (await res.json()) as Array<Array<[string]>>;
+        const joined = Array.isArray(data?.[0]) ? data[0].map((seg) => seg[0]).join("") : "";
+        if (joined) {
+          trOut = joined;
+        } else {
+          trErr = "Translation unavailable";
+        }
+      } catch {
+        trErr = "Network error";
+      } finally {
+        trLoading = false;
+      }
+    }, 320);
+  });
+
+  function pickEmoji(emoji: string) {
+    const next = [emoji, ...recentEmojis.filter((e) => e !== emoji)].slice(0, 16);
+    recentEmojis = next;
+    try {
+      localStorage.setItem(RECENT_EMOJI_KEY, JSON.stringify(next));
+    } catch {}
+    onCopyResult(emoji);
+  }
 
   const filtered = $derived.by(() => {
     const q = query.trim().toLowerCase();
@@ -114,6 +238,16 @@
   }
 
   const calcResult = $derived(evalMath(query));
+  const unitResult = $derived(convertUnit(query));
+  const isActionMode = $derived(query.trim().startsWith("!"));
+  const filteredActions = $derived.by(() => {
+    if (!isActionMode) return [];
+    const q = query.trim().slice(1).trim().toLowerCase();
+    if (!q) return QUICK_ACTIONS;
+    return QUICK_ACTIONS.filter(
+      (a) => a.id.includes(q) || a.label.toLowerCase().includes(q) || a.cmd.includes(q),
+    );
+  });
   const isShellMode = $derived(query.trim().startsWith(">"));
   const shellCmd = $derived(isShellMode ? query.trim().slice(1).trim() : "");
   const filteredBins = $derived.by((): string[] => {
@@ -174,8 +308,26 @@
     }
     if (e.key === "Enter") {
       e.preventDefault();
+      if (mode === "translate") {
+        if (trOut) onCopyResult(trOut);
+        return;
+      }
+      if (mode === "emoji") {
+        const chosen = filteredEmojis[selectedIdx];
+        if (chosen) pickEmoji(chosen.e);
+        return;
+      }
+      if (unitResult !== null) {
+        onCopyResult(unitResult.result);
+        return;
+      }
       if (calcResult !== null) {
         onCopyResult(calcResult);
+        return;
+      }
+      if (isActionMode) {
+        const chosen = filteredActions[selectedIdx];
+        if (chosen) onQuickAction(chosen.id);
         return;
       }
       if (isShellMode) {
@@ -191,7 +343,24 @@
       if (target) void launch(target);
       return;
     }
-    const len = isShellMode ? filteredBins.length : filtered.length;
+
+    if (mode === "translate") {
+      if (e.key === "Tab") {
+        e.preventDefault();
+        trDir = trDir === "id-en" ? "en-id" : "id-en";
+      }
+      return;
+    }
+
+    const cols = mode === "emoji" ? 8 : 2;
+    const len =
+      mode === "emoji"
+        ? filteredEmojis.length
+        : isActionMode
+          ? filteredActions.length
+          : isShellMode
+            ? filteredBins.length
+            : filtered.length;
     if (len === 0) return;
 
     const atStart = (inputEl?.selectionStart ?? 0) === 0 && (inputEl?.selectionEnd ?? 0) === 0;
@@ -205,14 +374,14 @@
       selectedIdx = (selectedIdx - 1 + len) % len;
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
-      selectedIdx = selectedIdx + 2 < len ? selectedIdx + 2 : selectedIdx % 2;
+      selectedIdx = selectedIdx + cols < len ? selectedIdx + cols : selectedIdx % cols;
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
-      if (selectedIdx - 2 >= 0) {
-        selectedIdx -= 2;
+      if (selectedIdx - cols >= 0) {
+        selectedIdx -= cols;
       } else {
-        const col = selectedIdx % 2;
-        const lastInCol = len - 1 - ((len - 1 - col + 2) % 2);
+        const col = selectedIdx % cols;
+        const lastInCol = len - 1 - ((len - 1 - col + cols) % cols);
         selectedIdx = Math.max(0, lastInCol);
       }
     } else if (e.key === "Tab" && !e.shiftKey) {
@@ -243,18 +412,86 @@
       bind:this={inputEl}
       class="search-in"
       type="text"
-      placeholder={lang === "id" ? "Cari app, hitung (25*4), > cmd, g cari..." : "Search apps, calc (25*4), > cmd, g query..."}
+      placeholder={mode === "emoji"
+        ? lang === "id"
+          ? "Cari emoji (mis. api, ketawa, roket, kopi)..."
+          : "Search emoji (e.g. fire, laugh, rocket, coffee)..."
+        : mode === "translate"
+          ? trDir === "id-en"
+            ? "Ketik teks Indonesia → English... (Tab untuk balik)"
+            : "Type English text → Indonesia... (Tab to swap)"
+          : lang === "id"
+            ? "Cari app, !aksi, > cmd, 32 c to f, 25*4..."
+            : "Search apps, !action, > cmd, 32 c to f, 25*4..."}
       bind:value={query}
       onkeydown={handleKeyDown}
     />
-    <span class="kbd-hint">↵ {lang === "id" ? "Buka" : "Open"} · Esc</span>
+    <div class="mode-pills">
+      <button type="button" class:active={mode === "apps"} onclick={() => onModeChange("apps")}>Apps</button>
+      <button type="button" class:active={mode === "emoji"} onclick={() => onModeChange("emoji")}>Emoji</button>
+      <button type="button" class:active={mode === "translate"} onclick={() => onModeChange("translate")}>
+        {lang === "id" ? "Terjemah" : "Translate"}
+      </button>
+    </div>
     <button type="button" class="close-btn" onclick={onClose} aria-label="Close launcher">
       <Icon name="close" size={11} />
     </button>
   </div>
 
   <div class="results" onwheel={(e) => e.stopPropagation()}>
-    {#if calcResult !== null}
+    {#if mode === "emoji"}
+      {#if filteredEmojis.length === 0}
+        <div class="empty">{lang === "id" ? "Emoji tidak ditemukan" : "No matching emoji"}</div>
+      {:else}
+        <div class="emoji-grid" bind:this={gridEl}>
+          {#each filteredEmojis as item, i (item.e)}
+            <button
+              type="button"
+              class="emoji-btn"
+              class:selected={i === selectedIdx}
+              title={item.k}
+              onmouseenter={() => (selectedIdx = i)}
+              onclick={() => pickEmoji(item.e)}
+            >{item.e}</button>
+          {/each}
+        </div>
+      {/if}
+    {:else if mode === "translate"}
+      <div class="tr-wrap">
+        <div class="tr-bar">
+          <button
+            type="button"
+            class="tr-dir-btn"
+            onclick={() => (trDir = trDir === "id-en" ? "en-id" : "id-en")}
+          >
+            {trDir === "id-en" ? "🇮🇩 Indonesia → 🇬🇧 English" : "🇬🇧 English → 🇮🇩 Indonesia"}
+            <span class="tr-swap">⇄</span>
+          </button>
+          <span class="tr-hint">Tab: {lang === "id" ? "Balik" : "Swap"} · ↵ {lang === "id" ? "Salin" : "Copy"}</span>
+        </div>
+
+        {#if !query.trim()}
+          <div class="empty">{lang === "id" ? "Mulai ketik kalimat di atas untuk menerjemahkan..." : "Start typing above to translate..."}</div>
+        {:else if trLoading}
+          <div class="empty">{lang === "id" ? "Menerjemahkan..." : "Translating..."}</div>
+        {:else if trErr}
+          <div class="empty err">{trErr}</div>
+        {:else if trOut}
+          <button type="button" class="tr-card" onclick={() => onCopyResult(trOut)}>
+            <div class="tr-out">{trOut}</div>
+            <span class="inst-tag">↵ {lang === "id" ? "Salin" : "Copy"}</span>
+          </button>
+        {/if}
+      </div>
+    {:else if unitResult !== null}
+      <button type="button" class="instant-card calc" onclick={() => onCopyResult(unitResult.result)}>
+        <div class="inst-left">
+          <span class="inst-k">{unitResult.expr}</span>
+          <span class="inst-v">{unitResult.result}</span>
+        </div>
+        <span class="inst-tag">↵ {lang === "id" ? "Salin" : "Copy"}</span>
+      </button>
+    {:else if calcResult !== null}
       <button type="button" class="instant-card calc" onclick={() => onCopyResult(calcResult)}>
         <div class="inst-left">
           <span class="inst-k">{query.trim()} =</span>
@@ -262,6 +499,33 @@
         </div>
         <span class="inst-tag">↵ {lang === "id" ? "Salin" : "Copy"}</span>
       </button>
+    {:else if isActionMode}
+      {#if filteredActions.length === 0}
+        <div class="empty">{lang === "id" ? "Aksi tidak ditemukan" : "No matching action"}</div>
+      {:else}
+        <div class="app-grid" bind:this={gridEl}>
+          {#each filteredActions as act, i (act.id)}
+            <button
+              type="button"
+              class="app-card"
+              class:selected={i === selectedIdx}
+              onmouseenter={() => (selectedIdx = i)}
+              onclick={() => onQuickAction(act.id)}
+            >
+              <span class="app-badge" style:background={`${act.color}22`} style:color={act.color}>
+                <Icon name={act.icon} size={14} color={act.color} />
+              </span>
+              <div class="app-meta">
+                <div class="app-name">{act.label}</div>
+                <div class="app-sub mono">{act.cmd}</div>
+              </div>
+              {#if i === selectedIdx}
+                <span class="enter-tag">↵</span>
+              {/if}
+            </button>
+          {/each}
+        </div>
+      {/if}
     {:else if isShellMode}
       {#if filteredBins.length === 0}
         <div class="empty">{lang === "id" ? "Ketik perintah terminal..." : "Type a terminal command..."}</div>
@@ -348,7 +612,42 @@
     color: #eae2d4; font: inherit; font-size: 12.5px; font-weight: 600;
   }
   .search-in::placeholder { color: #7a7368; }
-  .kbd-hint { font-size: 9px; color: #7a7368; font-weight: 600; flex-shrink: 0; }
+  .mode-pills {
+    display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; flex-shrink: 0;
+    background: rgba(0, 0, 0, 0.34); border: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .mode-pills button {
+    border: none; background: transparent; color: #9e9689; font: inherit; font-size: 9px; font-weight: 700;
+    padding: 3px 6px; border-radius: 5px; cursor: pointer; transition: background 120ms, color 120ms;
+  }
+  .mode-pills button.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
+  .emoji-grid { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 5px; }
+  .emoji-btn {
+    height: 44px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.08);
+    background: rgba(255, 255, 255, 0.05); font-size: 20px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: background 110ms, transform 110ms, border-color 110ms;
+  }
+  .emoji-btn.selected {
+    background: rgba(137, 180, 250, 0.2); border-color: rgba(137, 180, 250, 0.55); transform: scale(1.06);
+  }
+  .tr-wrap { display: flex; flex-direction: column; gap: 8px; height: 100%; }
+  .tr-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .tr-dir-btn {
+    display: inline-flex; align-items: center; gap: 7px; padding: 5px 10px; border-radius: 8px;
+    background: rgba(137, 180, 250, 0.14); border: 1px solid rgba(137, 180, 250, 0.32);
+    color: #eae2d4; font: inherit; font-size: 10.5px; font-weight: 700; cursor: pointer;
+  }
+  .tr-dir-btn:hover { background: rgba(137, 180, 250, 0.24); }
+  .tr-swap { color: #89b4fa; }
+  .tr-hint { font-size: 9px; color: #7a7368; font-weight: 600; }
+  .tr-card {
+    flex: 1; width: 100%; display: flex; align-items: flex-start; justify-content: space-between; gap: 12px;
+    padding: 14px 16px; border-radius: 12px; text-align: left; font: inherit; cursor: pointer;
+    background: rgba(166, 227, 161, 0.12); border: 1px solid rgba(166, 227, 161, 0.35); color: #ffffff;
+  }
+  .tr-card:hover { background: rgba(166, 227, 161, 0.18); }
+  .tr-out { font-size: 15px; font-weight: 600; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+  .empty.err { color: #f38ba8; }
   .close-btn {
     width: 22px; height: 22px; border-radius: 7px; border: none;
     background: rgba(255, 255, 255, 0.08); color: #9e9689; cursor: pointer;

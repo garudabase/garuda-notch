@@ -36,7 +36,7 @@
   import ShelfTab, { type ShelfItem } from "./lib/components/ShelfTab.svelte";
   import ToolsTab from "./lib/components/ToolsTab.svelte";
   import PowerPanel from "./lib/components/PowerPanel.svelte";
-  import LauncherPanel from "./lib/components/LauncherPanel.svelte";
+  import LauncherPanel, { type LauncherMode, type QuickActionId } from "./lib/components/LauncherPanel.svelte";
 
   const isSettingsWin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "settings";
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -107,6 +107,7 @@
   let powerOpen = $state(false);
   let timerOpen = $state(false);
   let launcherOpen = $state(false);
+  let launcherMode = $state<LauncherMode>("apps");
   let timerRunning = $state(false);
   let pomoPhase = $state<"focus" | "break" | null>(null);
   let pomoAutoDnd = $state(true);
@@ -459,9 +460,63 @@
     }
   }
 
+  async function runLauncherQuickAction(action: QuickActionId) {
+    launcherOpen = false;
+    if (action === "lock" || action === "sleep" || action === "reboot" || action === "poweroff") {
+      await setExpanded(false);
+      await new Promise((r) => setTimeout(r, 40));
+      const mapped = action === "sleep" ? "suspend" : action;
+      await safeInvoke("power_action", { action: mapped });
+      return;
+    }
+    if (action === "dnd") {
+      patchSettings({ dnd: !dnd });
+      await setExpanded(false);
+      showBanner(!dnd ? "DND Enabled" : "DND Disabled", 1600, "moon", "#cba6f7");
+      return;
+    }
+    if (action === "caffeine") {
+      const next = await safeInvoke<boolean>("toggle_caffeine");
+      caffeine = next ?? !caffeine;
+      await setExpanded(false);
+      showBanner(caffeine ? "Caffeine On" : "Caffeine Off", 1600, "caffeine", "#f9e2af");
+      return;
+    }
+    if (action === "shot") {
+      dropCooldownUntil = Date.now() + 1800;
+      await setExpanded(false);
+      await new Promise((r) => setTimeout(r, 190));
+      await safeInvoke("take_screenshot");
+      showBanner("Screenshot Saved!", 1800, "clip", "#94e2d5");
+      return;
+    }
+    if (action === "settings") {
+      openSettings();
+      return;
+    }
+    if (action === "tools") {
+      sysTabId = "tools";
+      return;
+    }
+    if (action === "clip" || action === "mixer") {
+      sysTabId = "actions";
+      return;
+    }
+  }
+
+  let statsTick = 0;
+  function handleIdleStatsTick() {
+    if (document.hidden) return;
+    statsTick++;
+    if (hovered || statsTick % 3 === 0) {
+      void refreshStats();
+    }
+  }
+
   async function setExpanded(next: boolean, exclusive = false) {
     if (hovered === next && !exclusive) return;
     hovered = next;
+    if (next) void refreshStats();
     if (!next) {
       powerOpen = false;
       timerOpen = false;
@@ -915,12 +970,19 @@
     const unlistenLauncher = inTauri
       ? listen("notch://launcher", () => {
           if (hovered && launcherOpen) {
-            forceCollapse();
+            if (launcherMode === "apps") {
+              launcherMode = "emoji";
+            } else if (launcherMode === "emoji") {
+              launcherMode = "translate";
+            } else {
+              forceCollapse();
+            }
           } else {
             if (enterTimer) clearTimeout(enterTimer);
             if (leaveTimer) clearTimeout(leaveTimer);
             powerOpen = false;
             timerOpen = false;
+            launcherMode = "apps";
             launcherOpen = true;
             bannerText = "";
             void setExpanded(true, true);
@@ -981,8 +1043,10 @@
         }
       }
     }, 1000);
-    const sId = setInterval(() => void refreshStats(), 2000);
-    const oId = setInterval(() => void pollFastOsd(), 300);
+    const sId = setInterval(() => handleIdleStatsTick(), 2000);
+    const oId = setInterval(() => {
+      if (!document.hidden) void pollFastOsd();
+    }, 450);
     const gId = setInterval(() => void syncLocationByGps(), 30 * 60 * 1000);
     void pollFastOsd();
     void syncLocationByGps();
@@ -1236,8 +1300,10 @@
         </div>
       {:else if launcherOpen}
         <LauncherPanel
+          mode={launcherMode}
           lang={userSettings.language}
           terminalApp={userSettings.terminal_app}
+          onModeChange={(next) => (launcherMode = next)}
           onClose={forceCollapse}
           onLaunchExec={async (appName, exec) => {
             launcherOpen = false;
@@ -1252,6 +1318,7 @@
             forceCollapse();
             showBanner(`Copied: ${val}`, 1800, "clip", "#a6e3a1");
           }}
+          onQuickAction={(act) => void runLauncherQuickAction(act)}
         />
       {:else}
         <div class="dashboard">

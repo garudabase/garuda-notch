@@ -148,3 +148,58 @@ export async function aesDecrypt(b64Cipher: string, passphrase: string): Promise
   const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv }, key, data);
   return new TextDecoder().decode(plain);
 }
+
+const LENGTH_TO_M: Record<string, number> = {
+  mm: 0.001,
+  cm: 0.01,
+  m: 1,
+  km: 1000,
+  in: 0.0254,
+  ft: 0.3048,
+  yd: 0.9144,
+  mi: 1609.344,
+};
+
+const WEIGHT_TO_G: Record<string, number> = {
+  mg: 0.001,
+  g: 1,
+  kg: 1000,
+  oz: 28.349523,
+  lb: 453.59237,
+};
+
+const DATA_TO_B: Record<string, number> = {
+  b: 1,
+  kb: 1024,
+  mb: 1024 ** 2,
+  gb: 1024 ** 3,
+  tb: 1024 ** 4,
+};
+
+export function convertUnit(input: string): { expr: string; result: string } | null {
+  const m = input.trim().toLowerCase().match(/^(-?\d+(?:\.\d+)?)\s*([a-z°]+)\s+(?:to|in|->|=>)\s+([a-z°]+)$/);
+  if (!m) return null;
+  const val = Number(m[1]);
+  const from = m[2].replace("°", "");
+  const to = m[3].replace("°", "");
+  if (!Number.isFinite(val) || from === to) return null;
+
+  const fmt = (n: number) => (Number.isInteger(n) ? String(n) : String(parseFloat(n.toFixed(4))));
+
+  // Temperature
+  if (["c", "f", "k"].includes(from) && ["c", "f", "k"].includes(to)) {
+    const inC = from === "c" ? val : from === "f" ? ((val - 32) * 5) / 9 : val - 273.15;
+    const out = to === "c" ? inC : to === "f" ? (inC * 9) / 5 + 32 : inC + 273.15;
+    const unit = to === "k" ? "K" : `°${to.toUpperCase()}`;
+    return { expr: `${val} ${from.toUpperCase()} → ${to.toUpperCase()}`, result: `${fmt(out)} ${unit}` };
+  }
+
+  for (const table of [LENGTH_TO_M, WEIGHT_TO_G, DATA_TO_B]) {
+    if (from in table && to in table) {
+      const out = (val * table[from]) / table[to];
+      const unit = table === DATA_TO_B ? to.toUpperCase() : to;
+      return { expr: `${val} ${from} → ${to}`, result: `${fmt(out)} ${unit}` };
+    }
+  }
+  return null;
+}
