@@ -13,6 +13,11 @@
 
 ## Screenshots
 
+### Compact Pill (Idle — Docked & Floating)
+| Docked (Top-Edge Notch) | Floating (Dynamic Island) |
+| :---: | :---: |
+| ![Compact Pill — Docked](docs/screenshots/compact-docked.png) | ![Compact Pill — Floating](docs/screenshots/compact-floating.png) |
+
 ### Calendar + System & Media
 ![GarudaNotch Dashboard — Calendar & System](docs/screenshots/dashboard-system.png)
 
