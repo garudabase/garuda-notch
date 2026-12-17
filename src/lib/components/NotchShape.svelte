@@ -9,6 +9,7 @@
     placement?: "docked" | "floating";
     fill?: string;
     stroke?: string;
+    glow?: string;
     children?: import("svelte").Snippet;
   }
 
@@ -20,6 +21,7 @@
     placement = "docked",
     fill = "#000000",
     stroke = "transparent",
+    glow = "",
     children,
   }: Props = $props();
 
@@ -30,29 +32,64 @@
 
   let targetW = 112;
   let targetH = 34;
+  let velW = 0;
+  let velH = 0;
+  let velR = 0;
   let initialized = false;
   let rafId = 0;
   let lastTime = 0;
+  let rimFlash = $state(false);
+  let rimTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function springParams(mode: "snappy" | "balanced" | "smooth") {
+    // Underdamped spring constants (zeta ~ 0.53 - 0.58) for crisp Dynamic Island bounce
+    if (mode === "snappy") return { k: 460, d: 22.5 };
+    if (mode === "smooth") return { k: 220, d: 16.5 };
+    return { k: 330, d: 19.2 };
+  }
 
   function step(now: number) {
-    const dt = lastTime ? Math.min(0.05, (now - lastTime) / 1000) : 0.016;
+    const frameDt = lastTime ? Math.min(0.04, (now - lastTime) / 1000) : 0.016;
     lastTime = now;
-    const speedVal = animSpeed === "snappy" ? 26 : animSpeed === "smooth" ? 11 : 18;
-    const factor = 1 - Math.exp(-speedVal * dt);
+    const { k, d } = springParams(animSpeed);
 
-    width += (targetW - width) * factor;
-    height += (targetH - height) * factor;
-    radius += (bottomRadius - radius) * factor;
+    // Sub-step at <= 4ms for identical spring bounce across 60Hz, 120Hz & 144Hz displays
+    const subSteps = Math.max(1, Math.ceil(frameDt / 0.004));
+    const dt = frameDt / subSteps;
+
+    for (let i = 0; i < subSteps; i++) {
+      const aw = (targetW - width) * k - velW * d;
+      velW += aw * dt;
+      width += velW * dt;
+
+      const ah = (targetH - height) * k - velH * d;
+      velH += ah * dt;
+      height += velH * dt;
+
+      const ar = (bottomRadius - radius) * k - velR * d;
+      velR += ar * dt;
+      radius += velR * dt;
+    }
+
+    width = Math.max(48, width);
+    height = Math.max(26, height);
+    radius = Math.max(6, radius);
 
     const done =
-      Math.abs(targetW - width) < 0.4 &&
-      Math.abs(targetH - height) < 0.4 &&
-      Math.abs(bottomRadius - radius) < 0.2;
+      Math.abs(targetW - width) < 0.25 &&
+      Math.abs(targetH - height) < 0.25 &&
+      Math.abs(bottomRadius - radius) < 0.15 &&
+      Math.abs(velW) < 2 &&
+      Math.abs(velH) < 2 &&
+      Math.abs(velR) < 1;
 
     if (done) {
       width = targetW;
       height = targetH;
       radius = bottomRadius;
+      velW = 0;
+      velH = 0;
+      velR = 0;
       rafId = 0;
       lastTime = 0;
       return;
@@ -96,8 +133,18 @@
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const rect = entry.target.getBoundingClientRect();
-        targetW = Math.max(minWidth, rect.width);
-        targetH = Math.max(32, rect.height);
+        const nextW = Math.max(minWidth, rect.width);
+        const nextH = Math.max(32, rect.height);
+        if (initialized && targetW - nextW > 45) {
+          rimFlash = false;
+          requestAnimationFrame(() => {
+            rimFlash = true;
+            if (rimTimer) clearTimeout(rimTimer);
+            rimTimer = setTimeout(() => (rimFlash = false), 420);
+          });
+        }
+        targetW = nextW;
+        targetH = nextH;
         if (!initialized) {
           width = targetW;
           height = targetH;
@@ -112,6 +159,7 @@
     return () => {
       ro.disconnect();
       if (rafId) cancelAnimationFrame(rafId);
+      if (rimTimer) clearTimeout(rimTimer);
     };
   });
 </script>
@@ -141,6 +189,50 @@
         <path d={outlinePathData} fill="none" {stroke} stroke-width="1" />
       {/if}
     {/if}
+    {#if glow}
+      <defs>
+        <radialGradient id="notch-aura-grad" cx="50%" cy="0%" r="85%" fx="50%" fy="0%">
+          <stop offset="0%" stop-color={glow} stop-opacity="0.22" />
+          <stop offset="55%" stop-color={glow} stop-opacity="0.06" />
+          <stop offset="100%" stop-color={glow} stop-opacity="0" />
+        </radialGradient>
+      </defs>
+      {#if placement === "floating"}
+        <rect
+          x="0.6"
+          y="0.6"
+          width={Math.max(1, width - 1.2)}
+          height={Math.max(1, height - 1.2)}
+          rx={Math.min(radius, height / 2)}
+          fill="url(#notch-aura-grad)"
+        />
+      {:else}
+        <path d={pathData} fill="url(#notch-aura-grad)" stroke="none" />
+      {/if}
+    {/if}
+    {#if rimFlash}
+      {#if placement === "floating"}
+        <rect
+          class="rim-flash"
+          x="0.6"
+          y="0.6"
+          width={Math.max(1, width - 1.2)}
+          height={Math.max(1, height - 1.2)}
+          rx={Math.min(radius, height / 2)}
+          fill="none"
+          stroke={glow || "rgba(255, 255, 255, 0.7)"}
+          stroke-width="1.3"
+        />
+      {:else}
+        <path
+          class="rim-flash"
+          d={outlinePathData}
+          fill="none"
+          stroke={glow || "rgba(255, 255, 255, 0.7)"}
+          stroke-width="1.2"
+        />
+      {/if}
+    {/if}
   </svg>
   <div class="notch-content" bind:this={contentEl}>
     {@render children?.()}
@@ -152,7 +244,7 @@
     position: relative;
     overflow: hidden;
     will-change: width, height, margin-top;
-    transition: margin-top 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: margin-top 320ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   .notch-wrap.floating {
     margin-top: 8px;
@@ -165,6 +257,14 @@
     width: 100%;
     height: 100%;
     pointer-events: none;
+  }
+  .rim-flash {
+    animation: rimGlow 400ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+  @keyframes rimGlow {
+    0% { opacity: 0; }
+    35% { opacity: 0.55; }
+    100% { opacity: 0; }
   }
 
   .notch-content {

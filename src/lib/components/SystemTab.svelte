@@ -324,8 +324,9 @@
     font: inherit;
   }
 
-  .clickable { cursor: pointer; transition: background 120ms; }
-  .clickable:hover { background: rgba(255, 255, 255, 0.14); }
+  .clickable { cursor: pointer; transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms; }
+  .clickable:hover { background: rgba(255, 255, 255, 0.14); transform: translateY(-1px); }
+  .clickable:active { transform: scale(0.96); }
 
   .title { font-size: 11px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .icon-row { display: inline-flex; align-items: center; gap: 5px; }
@@ -392,8 +393,9 @@
   }
   .media-top { display: flex; align-items: center; gap: 8px; }
   .art { width: 28px; height: 28px; border-radius: 6px; background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa); color: #11111b; font-weight: 700; display: flex; align-items: center; justify-content: center; font-size: 13px; flex-shrink: 0; overflow: hidden; }
-  .art-btn { border: none; padding: 0; cursor: pointer; transition: transform 130ms; }
-  .art-btn:hover { transform: scale(1.06); }
+  .art-btn { border: none; padding: 0; cursor: pointer; transition: transform 180ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+  .art-btn:hover { transform: scale(1.08); }
+  .art-btn:active { transform: scale(0.92); }
   .art-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
   .focus-wrap {
@@ -401,13 +403,27 @@
     display: flex; flex-direction: column; justify-content: space-between; height: 100%; box-sizing: border-box;
     padding: 10px 12px; gap: 10px; border-radius: 12px;
     background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
-    animation: fadeIn 140ms ease-out;
+    transform-origin: 24% 85%;
+    animation: musicExpand 280ms cubic-bezier(0.32, 1.24, 0.58, 1);
   }
   .focus-wrap > :not(.bg-art):not(.bg-scrim) { position: relative; z-index: 1; }
-  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes musicExpand {
+    from { opacity: 0; filter: blur(6px); transform: scale(0.84) translateY(8px); }
+    to { opacity: 1; filter: blur(0); transform: scale(1) translateY(0); }
+  }
+  @keyframes artPop {
+    from { opacity: 0; transform: scale(0.68) rotate(-4deg); }
+    to { opacity: 1; transform: scale(1) rotate(0deg); }
+  }
   .focus-head { display: flex; justify-content: space-between; align-items: center; }
   .focus-status { display: inline-flex; align-items: center; gap: 6px; font-size: 9px; font-weight: 700; color: #9e9689; background: rgba(255, 255, 255, 0.08); padding: 2px 8px; border-radius: 999px; }
-  .back-btn { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .back-btn {
+    display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0;
+    color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), color 120ms;
+  }
+  .back-btn:hover { transform: translateX(-2px); color: #f5c2e7; }
+  .back-btn:active { transform: scale(0.94); }
   .focus-eq { display: inline-flex; align-items: flex-end; gap: 2px; height: 10px; }
   .focus-eq i { width: 2px; height: 9px; border-radius: 2px; background: #f5c2e7; transform-origin: bottom; animation: fq 0.7s ease-in-out infinite alternate; }
   .focus-eq i:nth-child(2) { animation-delay: 0.18s; }
@@ -415,14 +431,25 @@
   .focus-eq i:nth-child(4) { animation-delay: 0.52s; }
   @keyframes fq { from { transform: scaleY(0.28); } to { transform: scaleY(1); } }
   .focus-body { display: flex; align-items: center; gap: 14px; flex: 1; min-height: 0; }
-  .focus-art { width: 84px; height: 84px; border-radius: 14px; background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa); display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+  .focus-art {
+    width: 84px; height: 84px; border-radius: 14px;
+    background: linear-gradient(135deg, #f38ba8, #fab387, #89b4fa);
+    display: flex; align-items: center; justify-content: center; overflow: hidden; flex-shrink: 0;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45);
+    animation: artPop 320ms cubic-bezier(0.34, 1.45, 0.64, 1);
+  }
   .focus-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 5px; }
   .focus-title { font-size: 13px; font-weight: 700; color: #eae2d4; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
   .focus-artist { font-size: 10px; color: #9e9689; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .focus-bar-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 4px; }
   .focus-ctrls { display: flex; align-items: center; gap: 6px; }
-  .focus-ctrls button { background: rgba(255, 255, 255, 0.08); border: none; border-radius: 8px; color: #eae2d4; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
-  .focus-ctrls button:hover { background: rgba(255, 255, 255, 0.16); }
+  .focus-ctrls button {
+    background: rgba(255, 255, 255, 0.08); border: none; border-radius: 8px; color: #eae2d4;
+    width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms;
+  }
+  .focus-ctrls button:hover { background: rgba(255, 255, 255, 0.16); transform: scale(1.08); }
+  .focus-ctrls button:active { transform: scale(0.9); }
   .focus-ctrls button.play-pill { width: 34px; background: rgba(245, 194, 231, 0.22); color: #f5c2e7; }
   .focus-vol { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; max-width: 136px; }
   .vol-ico { background: none; border: none; padding: 0; cursor: pointer; display: inline-flex; flex-shrink: 0; }
@@ -442,6 +469,10 @@
     84%, 100% { transform: translateX(var(--mq-dist, -40px)); }
   }
   .controls { display: flex; gap: 4px; }
-  .controls button { background: none; border: none; color: #eae2d4; cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px; }
-  .controls button:hover { background: rgba(255, 255, 255, 0.14); }
+  .controls button {
+    background: none; border: none; color: #eae2d4; cursor: pointer; font-size: 11px; padding: 2px 4px; border-radius: 4px;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms;
+  }
+  .controls button:hover { background: rgba(255, 255, 255, 0.14); transform: scale(1.1); }
+  .controls button:active { transform: scale(0.88); }
 </style>

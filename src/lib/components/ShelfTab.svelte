@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { flip } from "svelte/animate";
+  import { scale } from "svelte/transition";
+  import { cubicOut } from "svelte/easing";
   import Icon from "./Icon.svelte";
   import { t, type I18nKey, type Lang } from "../i18n";
 
@@ -63,6 +66,9 @@
       {#each items as item (item.id)}
         <div
           class="shelf-card"
+          animate:flip={{ duration: 220, easing: cubicOut }}
+          in:scale={{ duration: 180, start: 0.92, easing: cubicOut }}
+          out:scale={{ duration: 150, start: 0.84 }}
           role="button"
           tabindex="0"
           draggable="true"
@@ -99,20 +105,29 @@
   .shelf-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; }
   .shelf-head { display: flex; justify-content: space-between; align-items: center; }
   .title { font-size: 11px; font-weight: 700; color: #eae2d4; }
-  .clear-btn { background: rgba(243, 139, 168, 0.16); border: none; color: #f38ba8; border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+  .clear-btn {
+    background: rgba(243, 139, 168, 0.16); border: none; color: #f38ba8; border-radius: 6px; padding: 2px 7px; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms;
+  }
+  .clear-btn:hover { background: rgba(243, 139, 168, 0.28); }
+  .clear-btn:active { transform: scale(0.91); }
 
   .empty {
     margin: auto; display: flex; flex-direction: column; align-items: center; gap: 6px;
     text-align: center; color: #7a7368; font-size: 10px; max-width: 240px; line-height: 1.4;
+    animation: fadeIn 180ms ease-out;
   }
+  @keyframes fadeIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
 
   .shelf-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; overflow-y: auto; }
   .shelf-card {
     display: flex; align-items: center; gap: 7px; padding: 7px 8px; min-width: 0;
     background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.1);
-    border-radius: 9px; cursor: pointer; transition: background 120ms;
+    border-radius: 9px; cursor: pointer;
+    transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, border-color 120ms;
   }
-  .shelf-card:hover { background: rgba(255, 255, 255, 0.14); }
+  .shelf-card:hover { background: rgba(255, 255, 255, 0.14); transform: translateY(-1px); }
+  .shelf-card:active { transform: scale(0.95); }
 
   .thumb {
     width: 34px; height: 34px; border-radius: 7px; overflow: hidden; flex-shrink: 0;
@@ -124,6 +139,10 @@
   .lbl { font-size: 10px; font-weight: 700; color: #eae2d4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .sub { font-size: 8px; color: #9e9689; margin-top: 1px; }
 
-  .del { background: none; border: none; color: #7a7368; padding: 2px; cursor: pointer; display: inline-flex; flex-shrink: 0; }
-  .del:hover { color: #f38ba8; }
+  .del {
+    background: none; border: none; color: #7a7368; padding: 3px; border-radius: 5px; cursor: pointer; display: inline-flex; flex-shrink: 0;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), color 120ms, background 120ms;
+  }
+  .del:hover { color: #f38ba8; background: rgba(243, 139, 168, 0.16); transform: scale(1.1); }
+  .del:active { transform: scale(0.85); }
 </style>

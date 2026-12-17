@@ -150,14 +150,17 @@
 </div>
 
 <style>
-  .detail-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; animation: fadeIn 140ms ease-out; }
-  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .detail-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; animation: slideIn 220ms cubic-bezier(0.32, 1.2, 0.6, 1); }
+  @keyframes slideIn { from { opacity: 0; filter: blur(4px); transform: translateX(14px) scale(0.98); } to { opacity: 1; filter: blur(0); transform: translateX(0) scale(1); } }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
   .back-btn {
     display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
     background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), color 120ms;
   }
+  .back-btn:hover { transform: translateX(-2px); color: var(--accent, #89b4fa); }
+  .back-btn:active { transform: scale(0.94); }
   .cpu-chip {
     font-size: 9px; color: #9e9689; background: rgba(255, 255, 255, 0.06);
     padding: 2px 7px; border-radius: 999px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
@@ -201,9 +204,11 @@
   .kill-btn {
     height: 16px; min-width: 16px; padding: 0 3px; border: none; border-radius: 4px;
     background: rgba(255, 255, 255, 0.06); color: #9e9689; font: inherit; font-size: 8px; font-weight: 700;
-    display: inline-flex; align-items: center; justify-content: center; cursor: pointer; transition: all 120ms;
+    display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, color 120ms;
   }
-  .kill-btn:hover { background: rgba(243, 139, 168, 0.22); color: #f38ba8; }
+  .kill-btn:hover { background: rgba(243, 139, 168, 0.22); color: #f38ba8; transform: scale(1.08); }
+  .kill-btn:active { transform: scale(0.88); }
   .kill-btn.confirm { background: #f38ba8; color: #11111b; padding: 0 5px; }
   .cpu-c { color: #89b4fa; font-weight: 700; }
   .ram-c { color: #cba6f7; font-weight: 700; }

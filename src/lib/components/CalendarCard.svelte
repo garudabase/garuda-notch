@@ -500,9 +500,10 @@
     display: flex; align-items: center; justify-content: center; gap: 4px;
     background: transparent; border: none;
     color: #9e9689; padding: 4px 6px; border-radius: 7px; cursor: pointer;
-    font: inherit; font-size: 10.5px; transition: background 140ms, color 140ms, padding 140ms, box-shadow 140ms;
+    font: inherit; font-size: 10.5px; transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), background 140ms, color 140ms, padding 160ms cubic-bezier(0.34, 1.4, 0.64, 1), box-shadow 140ms;
   }
   .cal-tabs button:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; }
+  .cal-tabs button:active { transform: scale(0.94); }
   .cal-tabs button.active {
     background: rgba(255, 255, 255, 0.14); color: #eae2d4; font-weight: 700; padding: 4px 8px;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.12);

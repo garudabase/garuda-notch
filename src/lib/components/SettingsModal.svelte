@@ -342,7 +342,9 @@
       </header>
 
       <div class="body">
-        {#if activeTab === "appearance"}
+        {#key activeTab}
+          <div class="tab-pane">
+            {#if activeTab === "appearance"}
           <div class="group-label">{tr("appearance.language")}</div>
           <div class="seg-track">
             <button type="button" class:selected={(settings.language ?? "en") === "en"} onclick={() => patch({ language: "en" })}>English (EN)</button>
@@ -947,11 +949,13 @@
 
         {:else}
           <div class="about-card">
-            <div class="about-title">GarudaNotch v1.0.0</div>
+            <div class="about-title">GarudaNotch v1.1.0</div>
             <div class="about-sub">Cross-platform living notch built with Tauri v2, Rust, and Svelte 5.</div>
             <div class="about-meta">Repository: github.com/garudabase/garuda-notch</div>
           </div>
         {/if}
+          </div>
+        {/key}
       </div>
     </div>
   </div>
@@ -987,10 +991,21 @@
     background: #141318; border: 1px solid rgba(255, 255, 255, 0.14);
     border-radius: 16px; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);
     display: flex; overflow: hidden; color: #eae2d4;
-    animation: modalIn 180ms cubic-bezier(0.22, 1, 0.36, 1);
+    animation: modalIn 240ms cubic-bezier(0.32, 1.24, 0.58, 1);
   }
   .modal.standalone { width: 100%; max-width: none; height: 100%; box-shadow: none; }
-  @keyframes modalIn { from { opacity: 0; transform: scale(0.96) translateY(8px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+  @keyframes modalIn {
+    from { opacity: 0; filter: blur(6px); transform: scale(0.93) translateY(10px); }
+    to { opacity: 1; filter: blur(0); transform: scale(1) translateY(0); }
+  }
+  .tab-pane {
+    display: flex; flex-direction: column; gap: 11px;
+    animation: tabIn 210ms cubic-bezier(0.32, 1.2, 0.6, 1);
+  }
+  @keyframes tabIn {
+    from { opacity: 0; filter: blur(4px); transform: translateY(6px); }
+    to { opacity: 1; filter: blur(0); transform: translateY(0); }
+  }
 
   .sidebar {
     width: 168px; flex-shrink: 0; padding: 14px 10px;
@@ -1002,9 +1017,11 @@
   .nav button {
     display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: none; border-radius: 9px;
     background: transparent; color: #9e9689; font: inherit; font-size: 11px; font-weight: 600;
-    cursor: pointer; text-align: left; transition: background 120ms, color 120ms;
+    cursor: pointer; text-align: left;
+    transition: transform 160ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, color 120ms;
   }
-  .nav button:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; }
+  .nav button:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; transform: translateX(2px); }
+  .nav button:active { transform: scale(0.95); }
   .nav button.active { background: rgba(137, 180, 250, 0.18); color: #89b4fa; }
   .mock-note { font-size: 9px; color: #7a7368; padding: 0 8px; }
 
@@ -1019,8 +1036,10 @@
     width: 26px; height: 26px; border-radius: 8px; border: none;
     background: rgba(255, 255, 255, 0.08); color: #eae2d4; cursor: pointer;
     display: inline-flex; align-items: center; justify-content: center;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, color 120ms;
   }
-  .close-btn:hover { background: rgba(243, 139, 168, 0.22); color: #f38ba8; }
+  .close-btn:hover { background: rgba(243, 139, 168, 0.22); color: #f38ba8; transform: scale(1.06); }
+  .close-btn:active { transform: scale(0.9); }
 
   .body { flex: 1; padding: 14px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 11px; font-size: 11px; }
   .group-label { font-size: 10px; font-weight: 700; color: #9e9689; text-transform: uppercase; letter-spacing: 0.4px; margin-top: 2px; }
@@ -1029,7 +1048,10 @@
     display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; text-align: left;
     background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.1);
     color: inherit; font: inherit; cursor: pointer;
+    transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, border-color 140ms;
   }
+  .choice-card:hover { background: rgba(255, 255, 255, 0.09); transform: translateY(-1px); }
+  .choice-card:active { transform: scale(0.96); }
   .choice-card.selected { border-color: #89b4fa; background: rgba(137, 180, 250, 0.12); }
   .swatch { width: 22px; height: 22px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.2); flex-shrink: 0; }
   .swatch.black { background: #000000; }
@@ -1051,9 +1073,11 @@
   .seg-track button {
     flex: 1; padding: 6px 8px; border-radius: 7px; border: none;
     background: transparent; color: #9e9689; font: inherit; font-size: 10px; font-weight: 700;
-    text-transform: capitalize; cursor: pointer; transition: background 140ms, color 140ms, box-shadow 140ms;
+    text-transform: capitalize; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 140ms, color 140ms, box-shadow 140ms;
   }
   .seg-track button:hover { color: #eae2d4; }
+  .seg-track button:active { transform: scale(0.94); }
   .seg-track button.selected {
     background: rgba(137, 180, 250, 0.22); color: #89b4fa;
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), inset 0 0 0 1px rgba(137, 180, 250, 0.32);

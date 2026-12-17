@@ -157,9 +157,10 @@
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 12px; color: #eae2d4; font: inherit; font-size: 10.5px; font-weight: 700;
-    cursor: pointer; transition: background 120ms;
+    cursor: pointer; transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, border-color 120ms;
   }
-  .tile:hover { background: rgba(255, 255, 255, 0.15); }
+  .tile:hover { background: rgba(255, 255, 255, 0.15); transform: translateY(-1px) scale(1.02); }
+  .tile:active { transform: scale(0.93); }
   .tile.active { background: rgba(199, 197, 211, 0.24); color: #c7c5d3; }
   .tile.dnd-active { background: rgba(243, 139, 168, 0.2); color: #f38ba8; }
 

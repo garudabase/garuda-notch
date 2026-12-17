@@ -158,7 +158,7 @@
       {:else}
         {#each wifiList as net (net.ssid)}
           <div class="item-block">
-            <button class="row" class:active={net.active} disabled={busyId === net.ssid} onclick={() => pickWifi(net)}>
+            <button class="row" class:active={net.active} class:busy={busyId === net.ssid} disabled={busyId === net.ssid} onclick={() => pickWifi(net)}>
               <Icon name="wifi" size={11} color={net.active ? "#a6e3a1" : "#94e2d5"} />
               <span class="name">{net.ssid}</span>
               {#if net.secure}<Icon name="lock" size={9} color="#9e9689" />{/if}
@@ -178,7 +178,7 @@
         <div class="empty">{btOn ? "No paired Bluetooth devices" : "Bluetooth is off"}</div>
       {:else}
         {#each btList as dev (dev.mac)}
-          <button class="row" class:active={dev.connected} disabled={busyId === dev.mac} onclick={() => pickBt(dev)}>
+          <button class="row" class:active={dev.connected} class:busy={busyId === dev.mac} disabled={busyId === dev.mac} onclick={() => pickBt(dev)}>
             <Icon name="bluetooth" size={11} color={dev.connected ? "#a6e3a1" : "#74c7ec"} />
             <span class="name">{dev.name}</span>
             <span class="meta">{busyId === dev.mac ? "..." : dev.connected ? "Connected" : "Connect"}</span>
@@ -190,13 +190,25 @@
 </div>
 
 <style>
-  .picker { display: flex; flex-direction: column; gap: 6px; height: 100%; animation: fade 140ms ease-out; }
-  @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
+  .picker { display: flex; flex-direction: column; gap: 6px; height: 100%; animation: slideIn 220ms cubic-bezier(0.32, 1.2, 0.6, 1); }
+  @keyframes slideIn { from { opacity: 0; filter: blur(4px); transform: translateX(14px) scale(0.98); } to { opacity: 1; filter: blur(0); transform: translateX(0) scale(1); } }
   .head { display: flex; justify-content: space-between; align-items: center; }
-  .back-btn { display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer; }
+  .back-btn {
+    display: inline-flex; align-items: center; gap: 5px; background: none; border: none; padding: 0;
+    color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), color 120ms;
+  }
+  .back-btn:hover { transform: translateX(-2px); color: var(--accent, #89b4fa); }
+  .back-btn:active { transform: scale(0.94); }
   .head-right { display: flex; align-items: center; gap: 6px; }
   .err { font-size: 9px; color: #f38ba8; }
-  .tog-btn { background: rgba(255, 255, 255, 0.1); border: none; border-radius: 999px; padding: 2px 8px; color: #9e9689; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer; }
+  .tog-btn {
+    background: rgba(255, 255, 255, 0.1); border: none; border-radius: 999px; padding: 2px 8px;
+    color: #9e9689; font: inherit; font-size: 9px; font-weight: 700; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 140ms, color 140ms;
+  }
+  .tog-btn:hover { transform: scale(1.05); }
+  .tog-btn:active { transform: scale(0.91); }
   .tog-btn.on { background: rgba(166, 227, 161, 0.2); color: #a6e3a1; }
 
   .list { display: flex; flex-direction: column; gap: 4px; max-height: 158px; overflow-y: auto; padding-right: 2px; }
@@ -205,8 +217,11 @@
     display: flex; align-items: center; gap: 6px; width: 100%; text-align: left;
     background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 8px; padding: 6px 8px; color: #eae2d4; font: inherit; font-size: 10px; cursor: pointer;
+    transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, border-color 120ms;
   }
-  .row:hover { background: rgba(255, 255, 255, 0.14); }
+  .row:hover:not(:disabled) { background: rgba(255, 255, 255, 0.14); transform: translateX(2px); }
+  .row:active:not(:disabled) { transform: scale(0.97); }
+  .row.busy { animation: skPulse 0.9s ease-in-out infinite; border-color: rgba(var(--accent-rgb, 137, 180, 250), 0.45); }
   .row.active { border-color: rgba(166, 227, 161, 0.35); background: rgba(166, 227, 161, 0.1); }
   .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
   .meta { font-size: 9px; color: #9e9689; flex-shrink: 0; }

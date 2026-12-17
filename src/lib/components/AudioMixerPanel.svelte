@@ -138,14 +138,17 @@
 </div>
 
 <style>
-  .audio-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; animation: fadeIn 140ms ease-out; }
-  @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+  .audio-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; animation: slideIn 220ms cubic-bezier(0.32, 1.2, 0.6, 1); }
+  @keyframes slideIn { from { opacity: 0; filter: blur(4px); transform: translateX(14px) scale(0.98); } to { opacity: 1; filter: blur(0); transform: translateX(0) scale(1); } }
 
   .head { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
   .back-btn {
     display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
     background: none; border: none; padding: 0; color: #eae2d4; font: inherit; font-size: 11px; font-weight: 700; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), color 120ms;
   }
+  .back-btn:hover { transform: translateX(-2px); color: var(--accent, #89b4fa); }
+  .back-btn:active { transform: scale(0.94); }
 
   .seg-track {
     display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px;
@@ -153,8 +156,10 @@
   }
   .seg-track button {
     border: none; background: transparent; color: #9e9689; font: inherit; font-size: 9px; font-weight: 700;
-    padding: 3px 7px; border-radius: 6px; cursor: pointer; transition: background 120ms, color 120ms;
+    padding: 3px 7px; border-radius: 6px; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, color 120ms;
   }
+  .seg-track button:active { transform: scale(0.92); }
   .seg-track button.active { background: rgba(203, 166, 247, 0.22); color: #cba6f7; }
 
   .list { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
@@ -175,14 +180,20 @@
     display: flex; align-items: center; gap: 8px; width: 100%; text-align: left;
     background: rgba(255, 255, 255, 0.07); border: 1px solid rgba(255, 255, 255, 0.09);
     border-radius: 9px; padding: 8px 10px; color: #eae2d4; font: inherit; font-size: 10.5px; font-weight: 600;
-    cursor: pointer; transition: background 120ms, border-color 120ms;
+    cursor: pointer; transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, border-color 120ms;
   }
-  .dev-row:hover { background: rgba(255, 255, 255, 0.13); }
+  .dev-row:hover { background: rgba(255, 255, 255, 0.13); transform: translateX(2px); }
+  .dev-row:active { transform: scale(0.97); }
   .dev-row.active { border-color: rgba(166, 227, 161, 0.4); background: rgba(166, 227, 161, 0.1); }
   .dev-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #a6e3a1; flex-shrink: 0; }
-  .dot.mic { background: #fab387; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #a6e3a1; flex-shrink: 0; box-shadow: 0 0 8px rgba(166, 227, 161, 0.6); }
+  .dot.mic { background: #fab387; box-shadow: 0 0 8px rgba(250, 179, 135, 0.6); }
 
   .skel-row { padding: 10px; border-radius: 9px; background: rgba(255, 255, 255, 0.05); }
-  .sk { display: block; height: 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.1); }
+  .sk {
+    display: block; height: 10px; border-radius: 999px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.07) 0%, rgba(255,255,255,0.18) 50%, rgba(255,255,255,0.07) 100%);
+    background-size: 200% 100%; animation: skShimmer 1.3s linear infinite;
+  }
+  @keyframes skShimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 </style>

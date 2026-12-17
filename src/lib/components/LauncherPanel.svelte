@@ -884,6 +884,7 @@
             <button
               type="button"
               class="emoji-btn"
+              style:--i={i}
               class:selected={navActive && i === selectedIdx}
               title={item.k}
               onmouseenter={() => { selectedIdx = i; navActive = true; }}
@@ -1344,8 +1345,9 @@
           <button
             type="button"
             class="app-card"
-            class:selected={i === selectedIdx}
-            onmouseenter={() => (selectedIdx = i)}
+            style:--i={i}
+            class:selected={navActive && i === selectedIdx}
+            onmouseenter={() => { selectedIdx = i; navActive = true; }}
             onclick={() => void launch(app)}
           >
             {#if app.icon}
@@ -1361,7 +1363,7 @@
                 <div class="app-sub">{app.comment}</div>
               {/if}
             </div>
-            {#if i === selectedIdx}
+            {#if navActive && i === selectedIdx}
               <span class="enter-tag">↵</span>
             {/if}
           </button>
@@ -1375,9 +1377,16 @@
   .launcher-wrap {
     width: 616px; height: 274px;
     display: flex; flex-direction: column; gap: 8px; padding: 4px 0 6px;
-    animation: fadeIn 140ms ease-out;
+    animation: fadeIn 260ms cubic-bezier(0.32, 1.22, 0.6, 1);
   }
-  @keyframes fadeIn { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: translateY(0); } }
+  @keyframes fadeIn {
+    from { opacity: 0; filter: blur(6px); transform: translateY(-6px) scale(0.95); }
+    to { opacity: 1; filter: blur(0); transform: translateY(0) scale(1); }
+  }
+  @keyframes cardPop {
+    from { opacity: 0; transform: translateY(5px) scale(0.95); }
+    to { opacity: 1; transform: translateY(0) scale(1); }
+  }
 
   .search-bar {
     display: flex; align-items: center; gap: 8px;
@@ -1395,8 +1404,10 @@
   }
   .mode-pills button {
     border: none; background: transparent; color: #9e9689; font: inherit; font-size: 9px; font-weight: 700;
-    padding: 3px 6px; border-radius: 5px; cursor: pointer; transition: background 120ms, color 120ms;
+    padding: 3px 6px; border-radius: 5px; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, color 120ms;
   }
+  .mode-pills button:active { transform: scale(0.92); }
   .mode-pills button.active { background: rgba(var(--accent-rgb, 137, 180, 250), 0.22); color: var(--accent, #89b4fa); }
   .emoji-cats {
     display: flex; align-items: center; gap: 3px; margin-bottom: 6px;
@@ -1404,16 +1415,20 @@
   }
   .ecat-btn {
     flex: 1; border: none; background: transparent; color: #9e9689; font: inherit; font-size: 11px; font-weight: 700;
-    padding: 3px 0; border-radius: 6px; cursor: pointer; transition: background 110ms, color 110ms;
+    padding: 3px 0; border-radius: 6px; cursor: pointer;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), background 110ms, color 110ms;
   }
   .ecat-btn:hover { background: rgba(255, 255, 255, 0.08); color: #eae2d4; }
-  .ecat-btn.active { background: rgba(137, 180, 250, 0.22); color: #89b4fa; }
+  .ecat-btn:active { transform: scale(0.9); }
+  .ecat-btn.active { background: rgba(var(--accent-rgb, 137, 180, 250), 0.22); color: var(--accent, #89b4fa); }
   .emoji-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 5px; }
   .emoji-btn {
     height: 54px; border-radius: 9px; border: 1px solid rgba(255, 255, 255, 0.08);
     background: rgba(255, 255, 255, 0.05); cursor: pointer; padding: 4px 3px;
     display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
-    transition: background 110ms, transform 110ms, border-color 110ms; min-width: 0;
+    transition: background 120ms, transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), border-color 120ms; min-width: 0;
+    animation: cardPop 200ms cubic-bezier(0.32, 1.2, 0.6, 1) backwards;
+    animation-delay: calc(min(var(--i, 0), 17) * 10ms);
   }
   .emoji-ch { font-size: 20px; line-height: 1.1; }
   .emoji-lbl {
@@ -1421,8 +1436,9 @@
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
   }
   .emoji-btn.selected {
-    background: rgba(137, 180, 250, 0.2); border-color: rgba(137, 180, 250, 0.55); transform: scale(1.03);
+    background: rgba(var(--accent-rgb, 137, 180, 250), 0.2); border-color: rgba(var(--accent-rgb, 137, 180, 250), 0.55); transform: scale(1.04);
   }
+  .emoji-btn:active { transform: scale(0.92); }
   .emoji-btn.selected .emoji-lbl { color: #eae2d4; }
   .tr-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; }
   .lang-search-row {
@@ -1485,9 +1501,12 @@
   .app-card {
     display: flex; align-items: center; gap: 9px; padding: 8px 10px; text-align: left;
     background: rgba(255, 255, 255, 0.05); border: 1px solid rgba(255, 255, 255, 0.08);
-    border-radius: 10px; color: #eae2d4; font: inherit; cursor: pointer;
-    transition: background 110ms, border-color 110ms; min-width: 0;
+    border-radius: 10px; color: #eae2d4; font: inherit; cursor: pointer; min-width: 0;
+    transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, border-color 120ms;
+    animation: cardPop 210ms cubic-bezier(0.32, 1.2, 0.6, 1) backwards;
+    animation-delay: calc(min(var(--i, 0), 11) * 16ms);
   }
+  .app-card:active { transform: scale(0.96); }
   .app-card.selected {
     background: rgba(var(--accent-rgb, 137, 180, 250), 0.16); border-color: rgba(var(--accent-rgb, 137, 180, 250), 0.48);
   }
