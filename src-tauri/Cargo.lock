@@ -894,6 +894,7 @@ dependencies = [
  "sysinfo",
  "tauri",
  "tauri-build",
+ "webkit2gtk",
 ]
 
 [[package]]

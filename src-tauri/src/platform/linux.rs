@@ -1,9 +1,10 @@
 use crate::platform::{COMPACT_HEIGHT, COMPACT_WIDTH, EXPANDED_HEIGHT, EXPANDED_WIDTH};
 use gtk::cairo::{RectangleInt, Region};
 use gtk::glib::translate::ToGlibPtr;
-use gtk::prelude::{Cast, GtkWindowExt, WidgetExt};
+use gtk::prelude::{Cast, EventControllerExt, GestureExt, GtkWindowExt, WidgetExt};
 use std::ffi::{c_char, c_int, c_void, CString};
 use tauri::{Emitter, WebviewWindow};
+use webkit2gtk::WebViewExt;
 
 const LAYER_TOP: c_int = 2;
 const EDGE_TOP: c_int = 2;
@@ -70,7 +71,72 @@ pub fn apply_native_hints(window: &WebviewWindow) {
             }
             gtk::glib::Propagation::Proceed
         });
+        install_anti_zoom(window, win);
     }
+}
+
+fn block_zoom_event(ev: &gtk::gdk::Event) -> gtk::glib::Propagation {
+    match ev.event_type() {
+        gtk::gdk::EventType::TouchpadPinch => return gtk::glib::Propagation::Stop,
+        gtk::gdk::EventType::Scroll => {
+            if let Some(scroll) = ev.downcast_ref::<gtk::gdk::EventScroll>() {
+                if scroll.state().contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+                    return gtk::glib::Propagation::Stop;
+                }
+            }
+        }
+        gtk::gdk::EventType::KeyPress => {
+            if let Some(key) = ev.downcast_ref::<gtk::gdk::EventKey>() {
+                if key.state().contains(gtk::gdk::ModifierType::CONTROL_MASK) {
+                    let kv = key.keyval();
+                    if matches!(
+                        kv,
+                        gtk::gdk::keys::constants::plus
+                            | gtk::gdk::keys::constants::equal
+                            | gtk::gdk::keys::constants::minus
+                            | gtk::gdk::keys::constants::underscore
+                            | gtk::gdk::keys::constants::_0
+                            | gtk::gdk::keys::constants::KP_Add
+                            | gtk::gdk::keys::constants::KP_Subtract
+                            | gtk::gdk::keys::constants::KP_0
+                    ) {
+                        return gtk::glib::Propagation::Stop;
+                    }
+                }
+            }
+        }
+        _ => {}
+    }
+    gtk::glib::Propagation::Proceed
+}
+
+fn attach_zoom_blocker_to_widget(w: &impl gtk::prelude::IsA<gtk::Widget>) {
+    w.connect_event(|_, ev| block_zoom_event(ev));
+    let zoom_gesture = gtk::GestureZoom::new(w);
+    zoom_gesture.set_propagation_phase(gtk::PropagationPhase::Capture);
+    zoom_gesture.connect_begin(|g, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+    });
+    zoom_gesture.connect_scale_changed(|g, _| {
+        g.set_state(gtk::EventSequenceState::Claimed);
+    });
+    w.connect_destroy(move |_| {
+        let _ = &zoom_gesture;
+    });
+}
+
+fn install_anti_zoom(window: &WebviewWindow, win: &gtk::Window) {
+    attach_zoom_blocker_to_widget(win);
+    let _ = window.with_webview(|platform_wv| {
+        let view = platform_wv.inner();
+        view.set_zoom_level(1.0);
+        view.connect_zoom_level_notify(|v| {
+            if (v.zoom_level() - 1.0).abs() > 0.001 {
+                v.set_zoom_level(1.0);
+            }
+        });
+        attach_zoom_blocker_to_widget(&view);
+    });
 }
 
 /// Updates Wayland input pass-through region and keyboard focus mode without resizing.

@@ -241,9 +241,9 @@
 
   const fillColor = $derived(notchStyle === "black" ? "#000000" : "#141314");
   const strokeColor = $derived(
-    dropActive || bannerText
-      ? "rgba(199, 197, 211, 0.6)"
-      : notchStyle === "black" ? "transparent" : "rgba(199, 197, 211, 0.25)",
+    dropActive
+      ? "rgba(137, 180, 250, 0.65)"
+      : notchStyle === "black" ? "transparent" : "rgba(199, 197, 211, 0.22)",
   );
   const timerText = $derived.by(() => {
     const m = Math.floor(timerSeconds / 60);

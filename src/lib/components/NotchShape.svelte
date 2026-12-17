@@ -72,7 +72,7 @@
     if (initialized) startAnim();
   });
 
-  const pathData = $derived.by(() => {
+  const outlinePathData = $derived.by(() => {
     const w = Math.max(width, earRadius * 2 + radius * 2 + 4);
     const h = Math.max(height, earRadius + radius + 2);
     const e = earRadius;
@@ -86,9 +86,10 @@
       `Q ${w - e} ${h} ${w - e} ${h - r}`,
       `L ${w - e} ${e}`,
       `Q ${w - e} 0 ${w} 0`,
-      `Z`,
     ].join(" ");
   });
+
+  const pathData = $derived(`${outlinePathData} Z`);
 
   onMount(() => {
     if (!contentEl) return;
@@ -135,7 +136,10 @@
         stroke-width="1.2"
       />
     {:else}
-      <path d={pathData} {fill} {stroke} stroke-width="1.2" />
+      <path d={pathData} {fill} stroke="none" />
+      {#if stroke !== "transparent"}
+        <path d={outlinePathData} fill="none" {stroke} stroke-width="1" />
+      {/if}
     {/if}
   </svg>
   <div class="notch-content" bind:this={contentEl}>
