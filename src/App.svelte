@@ -101,11 +101,15 @@
   });
   const notchStyle = $derived(userSettings.notch_style);
   const dnd = $derived(userSettings.dnd);
+  const osdBarWidth = $derived(Math.max(80, Math.min(340, userSettings.osd_bar_width || 180)));
   const compactMinWidth = $derived(
     userSettings.notch_scale === "compact" ? 96 : userSettings.notch_scale === "wide" ? 142 : 112,
   );
   let dropActive = $state(false);
   let bannerText = $state("");
+  let bannerKind = $state<"volume" | "brightness" | "other">("other");
+  let bannerHovering = $state(false);
+  let osdScrubbing = $state(false);
   let bannerIcon = $state<IconName>("clip");
   let bannerColor = $state("#a6e3a1");
   let bannerValue = $state<number | null>(null);
@@ -261,6 +265,20 @@
   let prevBatPercent = 100;
   let prevBtDevice = "";
 
+  function scheduleBannerHide(ms = 1800) {
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => {
+      if (bannerHovering || osdScrubbing) return;
+      bannerText = "";
+      bannerKind = "other";
+      bannerValue = null;
+      bannerImage = "";
+      bannerWorkspaces = null;
+      bannerActionPath = "";
+      if (!hovered && inTauri) void safeInvoke("set_compact_input_width", { width: 280 });
+    }, ms);
+  }
+
   function showBanner(
     msg: string,
     ms = 2200,
@@ -270,23 +288,47 @@
     gradient = "",
     image = "",
     actionPath = "",
+    kind: "volume" | "brightness" | "other" = "other",
   ) {
     bannerWorkspaces = null;
     bannerText = msg;
+    bannerKind = kind;
     bannerIcon = icon;
     bannerColor = color;
     bannerValue = value;
     bannerGradient = gradient;
     bannerImage = image;
     bannerActionPath = actionPath;
-    if (bannerTimer) clearTimeout(bannerTimer);
-    bannerTimer = setTimeout(() => {
-      bannerText = "";
-      bannerValue = null;
-      bannerImage = "";
-      bannerWorkspaces = null;
-      bannerActionPath = "";
-    }, ms);
+    if (!hovered && inTauri && (kind === "volume" || kind === "brightness")) {
+      void safeInvoke("set_compact_input_width", { width: Math.max(280, osdBarWidth + 140) });
+    }
+    scheduleBannerHide(ms);
+  }
+
+  function scrubOsdFromClientX(el: HTMLElement, clientX: number) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const pct = Math.round(Math.max(0, Math.min(1, (clientX - rect.left) / rect.width)) * 100);
+    dropCooldownUntil = Date.now() + 1000;
+    if (bannerKind === "brightness") {
+      const clamped = Math.max(5, pct);
+      if (clamped !== brightness) {
+        brightness = clamped;
+        void safeInvoke("set_brightness", { brightness: clamped });
+      }
+      bannerValue = clamped;
+      bannerText = `${clamped}%`;
+      bannerIcon = "brightness";
+    } else if (bannerKind === "volume") {
+      if (pct !== volume || muted) {
+        volume = pct;
+        muted = false;
+        void safeInvoke("set_volume", { volume: pct });
+      }
+      bannerValue = pct;
+      bannerText = `${pct}%`;
+      bannerIcon = pct === 0 ? "muted" : "volume";
+    }
   }
 
   function showWorkspaceBanner(list: WorkspaceInfo[], activeIdx: number) {
@@ -321,26 +363,32 @@
       if (osd.muted !== muted || osd.volume !== volume) {
         muted = osd.muted;
         volume = osd.volume;
-        if (!hovered) {
+        if (!hovered && !osdScrubbing) {
           showBanner(
             osd.muted ? "Muted" : `${osd.volume}%`,
-            1600,
+            userSettings.osd_duration_ms || 1800,
             osd.muted ? "muted" : "volume",
             "#f5c2e7",
             osd.muted ? 0 : osd.volume,
             "linear-gradient(90deg, #f5c2e7, #cba6f7)",
+            "",
+            "",
+            "volume",
           );
         }
       } else if (osd.brightness !== brightness) {
         brightness = osd.brightness;
-        if (!hovered) {
+        if (!hovered && !osdScrubbing) {
           showBanner(
             `${osd.brightness}%`,
-            1600,
+            userSettings.osd_duration_ms || 1800,
             "brightness",
             "#f9e2af",
             osd.brightness,
             "linear-gradient(90deg, #f9e2af, #fab387)",
+            "",
+            "",
+            "brightness",
           );
         }
       } else if (osd.active_workspace !== 0 && osd.active_workspace !== activeWorkspace) {
@@ -600,6 +648,8 @@
   async function setExpanded(next: boolean, exclusive = false) {
     if (hovered === next && !exclusive) return;
     hovered = next;
+    bannerHovering = false;
+    osdScrubbing = false;
     if (next) void refreshStats();
     if (!next) {
       powerOpen = false;
@@ -691,13 +741,22 @@
     if (Math.abs(compactWheelAccum) < 22) return;
     const steps = Math.max(-3, Math.min(3, Math.trunc(compactWheelAccum / 22)));
     compactWheelAccum -= steps * 22;
+    if (bannerKind === "brightness") {
+      const nextBri = Math.max(5, Math.min(100, brightness + steps * 5));
+      if (nextBri !== brightness) {
+        brightness = nextBri;
+        void safeInvoke("set_brightness", { brightness: nextBri });
+      }
+      showBanner(`${brightness}%`, userSettings.osd_duration_ms || 1800, "brightness", "#f9e2af", brightness, "linear-gradient(90deg, #f9e2af, #fab387)", "", "", "brightness");
+      return;
+    }
     const nextVol = Math.max(0, Math.min(100, volume + steps * 2));
     if (nextVol !== volume) {
       volume = nextVol;
       muted = false;
       void safeInvoke("set_volume", { volume: nextVol });
     }
-    showBanner(`${volume}%`, 1400, "volume", "#f5c2e7", volume, "linear-gradient(90deg, #f5c2e7, #cba6f7)");
+    showBanner(`${volume}%`, userSettings.osd_duration_ms || 1800, "volume", "#f5c2e7", volume, "linear-gradient(90deg, #f5c2e7, #cba6f7)", "", "", "volume");
   }
 
   function openJump(tab: RightTabId = "system") {
@@ -1243,23 +1302,90 @@
           {/each}
         </div>
       {:else if bannerText}
+        {@const isOsdControl = bannerKind === "volume" || bannerKind === "brightness"}
         <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
         <div
           class="compact-row"
           class:clickable-osd={!!bannerActionPath}
+          onmouseenter={() => {
+            if (isOsdControl) {
+              bannerHovering = true;
+              if (bannerTimer) clearTimeout(bannerTimer);
+            }
+          }}
+          onmouseleave={() => {
+            if (bannerHovering) {
+              bannerHovering = false;
+              if (!osdScrubbing) scheduleBannerHide(1200);
+            }
+          }}
           onclick={() => { if (bannerActionPath) void safeInvoke("open_local_path", { path: bannerActionPath }); }}
         >
           {#if bannerImage}
             <img class="osd-img" src={bannerImage} alt="" />
+          {:else if bannerKind === "volume"}
+            <button
+              type="button"
+              class="osd-ico-btn"
+              title={muted ? "Unmute" : "Mute"}
+              onclick={(e) => {
+                e.stopPropagation();
+                muted = !muted;
+                void safeInvoke("toggle_mute");
+                bannerIcon = muted ? "muted" : "volume";
+                bannerValue = muted ? 0 : volume;
+                bannerText = muted ? "Muted" : `${volume}%`;
+              }}
+            >
+              <Icon name={bannerIcon} size={13} color={bannerColor} />
+            </button>
           {:else}
-            <Icon name={bannerIcon} size={12} color={bannerColor} />
+            <Icon name={bannerIcon} size={13} color={bannerColor} />
           {/if}
           {#if bannerValue !== null}
-            <div class="osd-bar">
-              <div class="osd-fill" style:width={`${bannerValue}%`} style:background={bannerGradient}></div>
-            </div>
+            {#if isOsdControl}
+              <div
+                class="osd-bar interactive"
+                style:width={`${osdBarWidth}px`}
+                role="slider"
+                tabindex="0"
+                aria-label={bannerKind === "brightness" ? "Brightness" : "Volume"}
+                aria-valuemin={0}
+                aria-valuemax={100}
+                aria-valuenow={bannerValue}
+                onpointerdown={(e) => {
+                  e.stopPropagation();
+                  osdScrubbing = true;
+                  if (bannerTimer) clearTimeout(bannerTimer);
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  scrubOsdFromClientX(e.currentTarget, e.clientX);
+                }}
+                onpointermove={(e) => {
+                  if (!osdScrubbing) return;
+                  scrubOsdFromClientX(e.currentTarget, e.clientX);
+                }}
+                onpointerup={(e) => {
+                  if (!osdScrubbing) return;
+                  osdScrubbing = false;
+                  if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+                    e.currentTarget.releasePointerCapture(e.pointerId);
+                  }
+                  if (!bannerHovering) scheduleBannerHide(1200);
+                }}
+                onpointercancel={() => {
+                  osdScrubbing = false;
+                  if (!bannerHovering) scheduleBannerHide(1200);
+                }}
+              >
+                <div class="osd-fill" style:width={`${bannerValue}%`} style:background={bannerGradient}></div>
+              </div>
+            {:else}
+              <div class="osd-bar" style:width={`${osdBarWidth}px`}>
+                <div class="osd-fill" style:width={`${bannerValue}%`} style:background={bannerGradient}></div>
+              </div>
+            {/if}
           {/if}
-          <span class="osd-text">{bannerText}</span>
+          <span class="osd-text" class:osd-pct={bannerValue !== null}>{bannerText}</span>
         </div>
       {:else if !hovered}
         <div class="compact-row">
@@ -1757,9 +1883,20 @@
   }
   .stage { width: 100vw; display: flex; justify-content: center; align-items: flex-start; }
   .compact-row { position: relative; display: flex; gap: 8px; align-items: center; justify-content: center; font-size: 12px; font-weight: 700; line-height: 20px; min-width: 56px; animation: fadeIn 150ms ease-out; }
-  .osd-bar { width: 72px; height: 5px; background: rgba(255, 255, 255, 0.2); border-radius: 999px; overflow: hidden; }
-  .osd-fill { height: 100%; border-radius: 999px; transition: width 120ms ease-out; }
+  .osd-bar { width: 180px; height: 6px; background: rgba(255, 255, 255, 0.16); border-radius: 999px; overflow: hidden; }
+  .osd-bar.interactive {
+    height: 8px; cursor: ew-resize; touch-action: none;
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    transition: height 120ms, background 120ms;
+  }
+  .osd-bar.interactive:hover { height: 9px; background: rgba(255, 255, 255, 0.22); }
+  .osd-ico-btn {
+    border: none; background: transparent; padding: 0; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center;
+  }
+  .osd-fill { height: 100%; border-radius: 999px; transition: width 70ms ease-out; }
   .osd-text { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .osd-text.osd-pct { min-width: 34px; text-align: right; font-variant-numeric: tabular-nums; }
   .osd-img { width: 15px; height: 15px; border-radius: 4px; object-fit: cover; flex-shrink: 0; }
   .pill-badge {
     display: inline-flex; align-items: center; gap: 4px;

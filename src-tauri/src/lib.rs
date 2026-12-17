@@ -977,6 +977,13 @@ fn set_notch_expanded(app: tauri::AppHandle, expanded: bool, exclusive: Option<b
     }
 }
 
+#[tauri::command]
+fn set_compact_input_width(app: tauri::AppHandle, width: f64) {
+    if let Some(window) = app.get_webview_window("notch") {
+        platform::set_compact_width(&window, width);
+    }
+}
+
 #[cfg(unix)]
 fn ipc_socket_path() -> std::path::PathBuf {
     if let Some(dir) = std::env::var_os("XDG_RUNTIME_DIR") {
@@ -1441,6 +1448,7 @@ pub fn run() {
             list_bt_devices,
             toggle_bt_device,
             set_notch_expanded,
+            set_compact_input_width,
             focus_niri_workspace,
             poll_watch_events,
             open_local_path,

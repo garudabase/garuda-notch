@@ -270,6 +270,7 @@ export interface UserSettings {
   notch_scale: "compact" | "standard" | "wide";
   hover_delay_ms: number;
   osd_duration_ms: number;
+  osd_bar_width: number;
   gesture_middle: boolean;
   gesture_wheel: boolean;
   media_osd: boolean;
@@ -314,6 +315,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   notch_scale: "standard",
   hover_delay_ms: 130,
   osd_duration_ms: 1800,
+  osd_bar_width: 180,
   gesture_middle: true,
   gesture_wheel: true,
   media_osd: true,

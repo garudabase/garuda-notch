@@ -64,6 +64,13 @@ pub fn set_expanded(window: &WebviewWindow, expanded: bool, exclusive: bool) {
     }
 }
 
+pub fn set_compact_width(window: &WebviewWindow, width: f64) {
+    #[cfg(target_os = "linux")]
+    linux::set_compact_width(window, width);
+    #[cfg(not(target_os = "linux"))]
+    let _ = (window, width);
+}
+
 /// Resizes the notch window and keeps it centered at y = 0 on the current monitor.
 #[cfg(not(target_os = "linux"))]
 pub fn resize_and_center(window: &WebviewWindow, width: f64, height: f64) {

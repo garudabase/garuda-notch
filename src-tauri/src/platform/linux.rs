@@ -22,15 +22,23 @@ extern "C" {
     fn gtk_layer_set_monitor(window: *mut c_void, monitor: *mut c_void);
 }
 
-fn apply_input_region(win: &gtk::Window, expanded: bool) {
+fn apply_input_region_width(win: &gtk::Window, expanded: bool, compact_w: f64) {
+    let cw = compact_w.clamp(COMPACT_WIDTH, EXPANDED_WIDTH);
     let rect = if expanded {
         RectangleInt::new(0, 0, EXPANDED_WIDTH as i32, EXPANDED_HEIGHT as i32)
     } else {
-        let x = ((EXPANDED_WIDTH - COMPACT_WIDTH) / 2.0) as i32;
-        RectangleInt::new(x, 0, COMPACT_WIDTH as i32, COMPACT_HEIGHT as i32)
+        let x = ((EXPANDED_WIDTH - cw) / 2.0) as i32;
+        RectangleInt::new(x, 0, cw as i32, COMPACT_HEIGHT as i32)
     };
     let region = Region::create_rectangle(&rect);
     win.input_shape_combine_region(Some(&region));
+}
+
+pub fn set_compact_width(window: &WebviewWindow, width: f64) {
+    if let Ok(gtk_win) = window.gtk_window() {
+        let win: &gtk::Window = gtk_win.upcast_ref();
+        apply_input_region_width(win, false, width);
+    }
 }
 
 /// Initializes Wayland wlr-layer-shell on Linux at fixed expanded size with dynamic input region.
@@ -58,7 +66,7 @@ pub fn apply_native_hints(window: &WebviewWindow) {
             }
         }
         win.connect_realize(|w| {
-            apply_input_region(w, false);
+            apply_input_region_width(w, false, COMPACT_WIDTH);
             if let Some(gdk_win) = w.window() {
                 let cursor = gtk::gdk::Cursor::from_name(&w.display(), "default");
                 gdk_win.set_cursor(cursor.as_ref());
@@ -143,7 +151,7 @@ fn install_anti_zoom(window: &WebviewWindow, win: &gtk::Window) {
 pub fn set_input_expanded(window: &WebviewWindow, expanded: bool, _exclusive: bool) {
     if let Ok(gtk_win) = window.gtk_window() {
         let win: &gtk::Window = gtk_win.upcast_ref();
-        apply_input_region(win, expanded);
+        apply_input_region_width(win, expanded, COMPACT_WIDTH);
         let stash = ToGlibPtr::<*mut gtk::ffi::GtkWindow>::to_glib_none(win);
         let ptr: *mut c_void = stash.0 as *mut c_void;
         let mode = if expanded {

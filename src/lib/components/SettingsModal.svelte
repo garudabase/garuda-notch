@@ -812,6 +812,13 @@
             <div class="row-between"><span>OSD Banner Duration</span><span class="val">{(settings.osd_duration_ms / 1000).toFixed(1)}s</span></div>
             <Slider value={settings.osd_duration_ms} min={800} max={4000} step={100} gradient="linear-gradient(90deg, #89b4fa, #94e2d5)" onChange={(v) => patch({ osd_duration_ms: v })} ariaLabel="Banner duration" />
           </div>
+          <div class="field">
+            <div class="row-between">
+              <span>{settings.language === "id" ? "Panjang Bar Volume & Brightness" : "Volume & Brightness Bar Length"}</span>
+              <span class="val">{settings.osd_bar_width ?? 180}px</span>
+            </div>
+            <Slider value={settings.osd_bar_width ?? 180} min={80} max={320} step={10} gradient="linear-gradient(90deg, #f5c2e7, #f9e2af)" onChange={(v) => patch({ osd_bar_width: v })} ariaLabel="Volume and Brightness bar length" />
+          </div>
           <label class="toggle-row">
             <span>Middle-click compact pill to Play/Pause</span>
             <input type="checkbox" checked={settings.gesture_middle} onchange={(e) => patch({ gesture_middle: e.currentTarget.checked })} />
