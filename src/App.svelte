@@ -156,6 +156,7 @@
   let mediaTitle = $state("No media playing");
   let mediaArtist = $state("MPRIS / Media");
   let mediaArt = $state("");
+  let mediaArtGlow = $state("");
   let mediaPlaying = $state(false);
   let mediaProgress = $state(0);
   let micApps = $state<string[]>([]);
@@ -243,6 +244,58 @@
   let prevCamCount = 0;
   let prevMicCount = 0;
 
+  $effect(() => {
+    const src = mediaArt;
+    if (!src) {
+      mediaArtGlow = "";
+      return;
+    }
+    let cancelled = false;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    img.onload = () => {
+      if (cancelled) return;
+      try {
+        const c = document.createElement("canvas");
+        c.width = 12;
+        c.height = 12;
+        const ctx = c.getContext("2d");
+        if (!ctx) return;
+        ctx.drawImage(img, 0, 0, 12, 12);
+        const data = ctx.getImageData(0, 0, 12, 12).data;
+        let bestR = 245, bestG = 194, bestB = 231, bestScore = -1;
+        let sumR = 0, sumG = 0, sumB = 0, cnt = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (data[i + 3] < 128) continue;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          sumR += r; sumG += g; sumB += b; cnt++;
+          const max = Math.max(r, g, b);
+          const min = Math.min(r, g, b);
+          const sat = max === 0 ? 0 : (max - min) / max;
+          const lum = (max + min) / 510;
+          if (lum < 0.14 || lum > 0.9) continue;
+          const score = sat * 2.2 + (1 - Math.abs(lum - 0.55));
+          if (score > bestScore) {
+            bestScore = score;
+            bestR = r; bestG = g; bestB = b;
+          }
+        }
+        if (bestScore < 0 && cnt > 0) {
+          bestR = Math.round(sumR / cnt);
+          bestG = Math.round(sumG / cnt);
+          bestB = Math.round(sumB / cnt);
+        }
+        const toHex = (n: number) => Math.max(40, Math.min(245, n)).toString(16).padStart(2, "0");
+        mediaArtGlow = `#${toHex(bestR)}${toHex(bestG)}${toHex(bestB)}`;
+      } catch {
+        mediaArtGlow = "";
+      }
+    };
+    img.onerror = () => { if (!cancelled) mediaArtGlow = ""; };
+    img.src = src;
+    return () => { cancelled = true; };
+  });
+
   const fillColor = $derived(notchStyle === "black" ? "#000000" : "#141314");
   const notchGlowColor = $derived(
     pomoPhase === "focus"
@@ -251,13 +304,15 @@
         ? "#a6e3a1"
         : bannerKind === "brightness"
           ? "#f9e2af"
-          : bannerKind === "volume" || mediaPlaying
+          : bannerKind === "volume"
             ? "#f5c2e7"
-            : stats.battery_status === "Charging"
-              ? "#a6e3a1"
-              : hovered || launcherOpen
-                ? activeAccent
-                : "",
+            : mediaPlaying
+              ? mediaArtGlow || "#f5c2e7"
+              : stats.battery_status === "Charging"
+                ? "#a6e3a1"
+                : hovered || launcherOpen
+                  ? activeAccent
+                  : "",
   );
   const strokeColor = $derived(
     dropActive

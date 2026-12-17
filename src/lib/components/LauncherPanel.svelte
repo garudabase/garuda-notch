@@ -338,10 +338,68 @@
     setTimeout(() => inputEl?.focus(), 15);
   });
 
+  const PINNED_CLIP_KEY = "garuda-notch-pinned-clips";
+  function loadPinnedClips(): ClipItem[] {
+    try {
+      const raw = localStorage.getItem(PINNED_CLIP_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+  let pinnedClips = $state<ClipItem[]>(loadPinnedClips());
+
+  function clipKey(item: ClipItem): string {
+    return item.is_binary ? `bin:${item.id}` : `txt:${item.preview}`;
+  }
+  function isClipPinned(item: ClipItem): boolean {
+    const k = clipKey(item);
+    return pinnedClips.some((p) => clipKey(p) === k);
+  }
+  function togglePinClip(item: ClipItem) {
+    const k = clipKey(item);
+    const next = isClipPinned(item)
+      ? pinnedClips.filter((p) => clipKey(p) !== k)
+      : [item, ...pinnedClips].slice(0, 12);
+    pinnedClips = next;
+    try {
+      localStorage.setItem(PINNED_CLIP_KEY, JSON.stringify(next));
+    } catch {}
+  }
+
+  function detectClipMeta(item: ClipItem): { kind: "img" | "url" | "hex" | "json" | "text"; hex?: string } {
+    if (item.is_binary) return { kind: "img" };
+    const t = item.preview.trim();
+    if (/^https?:\/\/\S+$/i.test(t)) return { kind: "url" };
+    if (/^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(t)) return { kind: "hex", hex: t };
+    if ((t.startsWith("{") && t.endsWith("}")) || (t.startsWith("[") && t.endsWith("]"))) {
+      try {
+        JSON.parse(t);
+        return { kind: "json" };
+      } catch {}
+    }
+    return { kind: "text" };
+  }
+
+  function formatClipJson(item: ClipItem) {
+    try {
+      const pretty = JSON.stringify(JSON.parse(item.preview.trim()), null, 2);
+      onCopyResult(pretty);
+    } catch {
+      void pickClipItem(item);
+    }
+  }
+
   const filteredClips = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return clipItems.slice(0, 16);
-    return clipItems.filter((c) => c.preview.toLowerCase().includes(q)).slice(0, 16);
+    const pinKeys = new Set(pinnedClips.map(clipKey));
+    const merged = [
+      ...pinnedClips,
+      ...clipItems.filter((c) => !pinKeys.has(clipKey(c))),
+    ];
+    if (!q) return merged.slice(0, 16);
+    return merged.filter((c) => c.preview.toLowerCase().includes(q)).slice(0, 16);
   });
 
   $effect(() => {
@@ -983,29 +1041,65 @@
         <div class="empty">{lang === "id" ? "Clipboard kosong" : "Clipboard is empty"}</div>
       {:else}
         <div class="app-grid" bind:this={gridEl}>
-          {#each filteredClips as item, i (item.id)}
-            <button
-              type="button"
-              class="app-card"
+          {#each filteredClips as item, i (clipKey(item))}
+            {@const meta = detectClipMeta(item)}
+            {@const pinned = isClipPinned(item)}
+            <div
+              class="app-card clip-card"
               class:selected={navActive && i === selectedIdx}
+              class:pinned
+              role="button"
+              tabindex="0"
               onmouseenter={() => { selectedIdx = i; navActive = true; }}
               onclick={() => void pickClipItem(item)}
+              onkeydown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); void pickClipItem(item); } }}
             >
               {#if item.is_binary && item.thumb}
                 <img class="app-icon" src={item.thumb} alt="" />
+              {:else if meta.kind === "hex" && meta.hex}
+                <span class="clip-swatch" style:background={meta.hex}></span>
               {:else}
-                <span class="app-badge" style="background:rgba(203,166,247,0.18);color:#cba6f7;">
-                  <Icon name={item.is_binary ? "shot" : "clip"} size={13} color="#cba6f7" />
+                <span class="app-badge" style={meta.kind === "url" ? "background:rgba(137,180,250,0.18);color:#89b4fa;" : meta.kind === "json" ? "background:rgba(166,227,161,0.18);color:#a6e3a1;" : "background:rgba(203,166,247,0.18);color:#cba6f7;"}>
+                  <Icon name={item.is_binary ? "shot" : meta.kind === "url" ? "globe" : "clip"} size={13} color={meta.kind === "url" ? "#89b4fa" : meta.kind === "json" ? "#a6e3a1" : "#cba6f7"} />
                 </span>
               {/if}
               <div class="app-meta">
                 <div class="app-name">{item.preview}</div>
-                <div class="app-sub">{item.is_binary ? "Image" : "Text"}</div>
+                <div class="app-sub">
+                  {#if pinned}<span class="pin-tag">★</span>{/if}
+                  {meta.kind === "img" ? "Image" : meta.kind === "url" ? "URL" : meta.kind === "hex" ? "HEX Color" : meta.kind === "json" ? "JSON" : "Text"}
+                </div>
               </div>
-              {#if navActive && i === selectedIdx}
-                <span class="enter-tag">↵</span>
-              {/if}
-            </button>
+              <div class="clip-acts">
+                {#if meta.kind === "url"}
+                  <button
+                    type="button"
+                    class="clip-qa"
+                    title={lang === "id" ? "Buka URL" : "Open URL"}
+                    onclick={(e) => {
+                      e.stopPropagation();
+                      const u = item.preview.trim();
+                      onLaunchExec(u, `xdg-open '${u.replace(/'/g, "'\\''")}'`);
+                    }}
+                  >↗</button>
+                {:else if meta.kind === "json"}
+                  <button
+                    type="button"
+                    class="clip-qa json"
+                    title={lang === "id" ? "Format & Salin JSON" : "Pretty & Copy JSON"}
+                    onclick={(e) => { e.stopPropagation(); formatClipJson(item); }}
+                  >&#123;&#125;</button>
+                {/if}
+                <button
+                  type="button"
+                  class="clip-pin-btn"
+                  class:on={pinned}
+                  title={pinned ? (lang === "id" ? "Lepas pin" : "Unpin") : (lang === "id" ? "Sematkan (Pin)" : "Pin")}
+                  aria-label="Pin clipboard item"
+                  onclick={(e) => { e.stopPropagation(); togglePinClip(item); }}
+                >★</button>
+              </div>
+            </div>
           {/each}
         </div>
       {/if}
@@ -1612,4 +1706,25 @@
   }
   .ai-body.muted { color: #9e9689; }
   .ai-body.err { color: #f38ba8; }
+  .clip-card.pinned { border-color: rgba(249, 226, 175, 0.34); background: rgba(249, 226, 175, 0.06); }
+  .clip-swatch {
+    width: 28px; height: 28px; border-radius: 8px; flex-shrink: 0;
+    border: 1.5px solid rgba(255, 255, 255, 0.32); box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.25);
+  }
+  .pin-tag { color: #f9e2af; margin-right: 3px; }
+  .clip-acts { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
+  .clip-qa {
+    height: 20px; min-width: 20px; padding: 0 5px; border-radius: 6px; border: none;
+    background: rgba(137, 180, 250, 0.18); color: #89b4fa; font: inherit; font-size: 9px; font-weight: 700;
+    cursor: pointer; transition: transform 140ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms;
+  }
+  .clip-qa.json { background: rgba(166, 227, 161, 0.18); color: #a6e3a1; font-family: monospace; }
+  .clip-qa:hover { transform: scale(1.08); filter: brightness(1.15); }
+  .clip-pin-btn {
+    width: 20px; height: 20px; border-radius: 6px; border: none; background: transparent;
+    color: #5c564d; font-size: 11px; cursor: pointer; display: inline-flex; align-items: center; justify-content: center;
+    transition: transform 150ms cubic-bezier(0.34, 1.56, 0.64, 1), color 120ms, background 120ms;
+  }
+  .clip-pin-btn:hover { color: #f9e2af; background: rgba(249, 226, 175, 0.14); transform: scale(1.12); }
+  .clip-pin-btn.on { color: #f9e2af; }
 </style>

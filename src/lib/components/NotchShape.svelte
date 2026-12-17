@@ -30,8 +30,8 @@
   let height = $state(34);
   let radius = $state(14);
 
-  let targetW = 112;
-  let targetH = 34;
+  let targetW = $state(112);
+  let targetH = $state(34);
   let velW = 0;
   let velH = 0;
   let velR = 0;
@@ -132,9 +132,9 @@
     if (!contentEl) return;
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
-        const rect = entry.target.getBoundingClientRect();
-        const nextW = Math.max(minWidth, rect.width);
-        const nextH = Math.max(32, rect.height);
+        const el = entry.target as HTMLElement;
+        const nextW = Math.max(minWidth, el.offsetWidth);
+        const nextH = Math.max(32, el.offsetHeight);
         if (initialized && targetW - nextW > 45) {
           rimFlash = false;
           requestAnimationFrame(() => {
@@ -234,7 +234,7 @@
       {/if}
     {/if}
   </svg>
-  <div class="notch-content" bind:this={contentEl}>
+  <div class="notch-content" class:cramped={width < targetW - 12 || height < targetH - 8} bind:this={contentEl}>
     {@render children?.()}
   </div>
 </div>
@@ -275,5 +275,10 @@
     width: max-content;
     z-index: 1;
     padding: 6px calc(var(--ear) + 14px) 8px;
+    transition: opacity 110ms ease-out;
+  }
+  .notch-content.cramped {
+    opacity: 0;
+    pointer-events: none;
   }
 </style>
