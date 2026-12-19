@@ -9,6 +9,8 @@
     type DesktopApp,
     type FileEntry,
     type LauncherModeId,
+    type PluginLauncherItem,
+    type PluginManifest,
     type SnippetItem,
   } from "../ipc";
   import { convertUnit } from "../tools";
@@ -120,6 +122,10 @@
   let apps = $state<DesktopApp[]>(SAMPLE_APPS);
   let pathBins = $state<string[]>(SAMPLE_BINS);
   let snippets = $state<SnippetItem[]>(SAMPLE_SNIPPETS);
+  let launcherPlugins = $state<PluginManifest[]>([]);
+  let pluginItems = $state<PluginLauncherItem[]>([]);
+  let pluginLoading = $state(false);
+  let pluginTimer: ReturnType<typeof setTimeout> | undefined;
   let addingSnippet = $state(false);
   let newSnipTitle = $state("");
   let newSnipContent = $state("");
@@ -393,11 +399,14 @@
 
   const filteredClips = $derived.by(() => {
     const q = query.trim().toLowerCase();
-    const pinKeys = new Set(pinnedClips.map(clipKey));
-    const merged = [
-      ...pinnedClips,
-      ...clipItems.filter((c) => !pinKeys.has(clipKey(c))),
-    ];
+    const seen = new Set<string>();
+    const merged: ClipItem[] = [];
+    for (const c of [...pinnedClips, ...clipItems]) {
+      const k = clipKey(c);
+      if (seen.has(k)) continue;
+      seen.add(k);
+      merged.push(c);
+    }
     if (!q) return merged.slice(0, 16);
     return merged.filter((c) => c.preview.toLowerCase().includes(q)).slice(0, 16);
   });
@@ -633,9 +642,54 @@
         c.messages.some((m) => m.content.toLowerCase().includes(q)),
     );
   });
+  const matchedPlugin = $derived.by(() => {
+    if (mode !== "apps") return null;
+    const raw = query.trimStart();
+    if (!raw) return null;
+    const sorted = [...launcherPlugins].sort((a, b) => b.prefix.length - a.prefix.length);
+    return sorted.find((p) => p.prefix && raw.startsWith(p.prefix)) ?? null;
+  });
+  const pluginQuery = $derived(
+    matchedPlugin ? query.trimStart().slice(matchedPlugin.prefix.length).trim() : "",
+  );
+
+  $effect(() => {
+    const plug = matchedPlugin;
+    const q = pluginQuery;
+    if (pluginTimer) clearTimeout(pluginTimer);
+    if (!plug) {
+      pluginItems = [];
+      pluginLoading = false;
+      return;
+    }
+    pluginLoading = true;
+    pluginTimer = setTimeout(async () => {
+      const res = await safeInvoke<PluginLauncherItem[]>("query_launcher_plugin", {
+        id: plug.id,
+        query: q,
+      });
+      if (matchedPlugin?.id === plug.id) {
+        pluginItems = res ?? [];
+        pluginLoading = false;
+      }
+    }, 120);
+  });
+
+  function runPluginItem(item: PluginLauncherItem) {
+    if (item.url) {
+      void safeInvoke("open_url_safe", { url: item.url });
+      onClose();
+    } else if (item.exec) {
+      onLaunchExec(item.title, item.exec);
+    } else if (item.copy) {
+      onCopyResult(item.copy);
+    }
+  }
+
   const hasFallbackChoices = $derived(
     mode === "apps" &&
       query.trim().length > 0 &&
+      !matchedPlugin &&
       !isAiPrefix &&
       unitResult === null &&
       calcResult === null &&
@@ -696,9 +750,11 @@
                 ? filteredBins.length
                 : isAiPrefix
                   ? filteredAiHistory.length
-                  : hasFallbackChoices
-                    ? (enableAi ? 2 : 1)
-                    : filtered.length;
+                  : matchedPlugin
+                    ? pluginItems.length
+                    : hasFallbackChoices
+                      ? (enableAi ? 2 : 1)
+                      : filtered.length;
   }
 
   function executeSelected() {
@@ -743,6 +799,11 @@
     if (isShellMode) {
       const chosen = filteredBins[idx] || shellCmd;
       if (chosen) runInTerminal(chosen);
+      return;
+    }
+    if (matchedPlugin) {
+      const chosen = pluginItems[idx];
+      if (chosen) runPluginItem(chosen);
       return;
     }
     if (webAction) {
@@ -865,6 +926,13 @@
     });
     void safeInvoke<AiConversation[]>("list_ai_history").then((res) => {
       if (res) aiHistory = res;
+    });
+    void safeInvoke<PluginManifest[]>("list_plugins").then((res) => {
+      if (res) {
+        launcherPlugins = res.filter(
+          (p) => p.enabled && (p.type === "launcher" || p.type === "both") && p.prefix.trim().length > 0,
+        );
+      }
     });
     return () => {
       window.removeEventListener("keydown", handleWindowNavKey);
@@ -1382,6 +1450,40 @@
           </div>
           <span class="inst-tag">↵ Ask</span>
         </button>
+      {/if}
+    {:else if matchedPlugin}
+      <div class="snip-head">
+        <span class="snip-label">{matchedPlugin.name} ({matchedPlugin.prefix})</span>
+      </div>
+      {#if pluginLoading}
+        <div class="empty">{lang === "id" ? "Menjalankan plugin..." : "Running plugin..."}</div>
+      {:else if pluginItems.length === 0}
+        <div class="empty">{lang === "id" ? "Tidak ada hasil plugin" : "No plugin results"}</div>
+      {:else}
+        <div class="app-grid" bind:this={gridEl}>
+          {#each pluginItems as item, i (`${item.title}-${i}`)}
+            <button
+              type="button"
+              class="app-card"
+              class:selected={navActive && i === selectedIdx}
+              onmouseenter={() => { selectedIdx = i; navActive = true; }}
+              onclick={() => runPluginItem(item)}
+            >
+              <span
+                class="app-badge"
+                style:background={`${item.color || "#89b4fa"}22`}
+                style:color={item.color || "#89b4fa"}
+              >{item.badge || "⚡"}</span>
+              <div class="app-meta">
+                <div class="app-name">{item.title}</div>
+                {#if item.subtitle}
+                  <div class="app-sub">{item.subtitle}</div>
+                {/if}
+              </div>
+              {#if navActive && i === selectedIdx}<span class="enter-tag">↵</span>{/if}
+            </button>
+          {/each}
+        </div>
       {/if}
     {:else if webAction}
       <button type="button" class="instant-card web" onclick={() => onLaunchExec(webAction.label, `xdg-open '${webAction.url.replace(/'/g, "'\\''")}'`)}>

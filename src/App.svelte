@@ -10,19 +10,24 @@
     normalizeLeftTabs,
     normalizePillItems,
     normalizeRightTabs,
+    normalizeActionItems,
     safeInvoke,
     type AgendaItem,
     type FastOsdState,
     type NotchSnapshot,
     type NotifPayload,
+    type PluginManifest,
+    type PluginPillState,
     type RightTabId,
     type SystemStats,
     type SystemThemePalette,
     type UserSettings,
     type WatchEvent,
     type WorkspaceInfo,
+    type CliOsdPayload,
+    type CliProgressPayload,
   } from "./lib/ipc";
-  import type { IconName } from "./lib/icons/paths";
+  import { ICON_PATHS, type IconName } from "./lib/icons/paths";
   import { t, type I18nKey } from "./lib/i18n";
   import Icon from "./lib/components/Icon.svelte";
   import GarudaLogo from "./lib/components/GarudaLogo.svelte";
@@ -39,6 +44,7 @@
   import ToolsTab from "./lib/components/ToolsTab.svelte";
   import PowerPanel from "./lib/components/PowerPanel.svelte";
   import LauncherPanel, { type LauncherMode, type QuickActionId } from "./lib/components/LauncherPanel.svelte";
+  import PluginTabView from "./lib/components/PluginTabView.svelte";
 
   const isSettingsWin = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "settings";
   const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -48,7 +54,7 @@
   function loadRightTab(): RightTabId {
     if (typeof localStorage === "undefined") return "system";
     const raw = localStorage.getItem(RIGHT_TAB_KEY) as RightTabId | null;
-    if (raw && VALID_RIGHT_TABS.includes(raw)) return raw;
+    if (raw && (VALID_RIGHT_TABS.includes(raw) || raw.startsWith("plugin:"))) return raw;
     return "system";
   }
 
@@ -68,6 +74,7 @@
           pill_items: normalizePillItems(parsed.pill_items),
           left_tabs: normalizeLeftTabs(parsed.left_tabs),
           right_tabs: normalizeRightTabs(parsed.right_tabs),
+          action_items: normalizeActionItems(parsed.action_items),
           launcher_modes: normalizeLauncherModes(parsed.launcher_modes),
         };
       }
@@ -76,10 +83,11 @@
   }
 
   let userSettings = $state<UserSettings>(loadLocalSettings());
+  let installedPlugins = $state<PluginManifest[]>([]);
   const tr = (key: I18nKey) => t(userSettings.language, key);
-  const pillItems = $derived(normalizePillItems(userSettings.pill_items));
+  const pillItems = $derived(normalizePillItems(userSettings.pill_items, installedPlugins));
   const visibleRightTabs = $derived.by(() => {
-    const list = normalizeRightTabs(userSettings.right_tabs).filter((t) => t.visible);
+    const list = normalizeRightTabs(userSettings.right_tabs, installedPlugins).filter((t) => t.visible);
     return list.length > 0 ? list : [{ id: "system" as RightTabId, visible: true }];
   });
   const enabledLauncherModes = $derived.by(() => {
@@ -235,7 +243,27 @@
   let notifications = $state<NotifItem[]>([]);
   let agendaItems = $state<AgendaItem[]>([]);
   let shelfItems = $state<ShelfItem[]>([]);
+  let pluginPills = $state<PluginPillState[]>([]);
   const firedReminders = new Set<string>();
+
+  function resolveIcon(name: string, fallback: IconName = "bell"): IconName {
+    if (name && Object.prototype.hasOwnProperty.call(ICON_PATHS, name)) {
+      return name as IconName;
+    }
+    return fallback;
+  }
+
+  async function refreshPluginPills() {
+    if (!inTauri) return;
+    const res = await safeInvoke<PluginPillState[]>("poll_pill_plugins");
+    if (res) pluginPills = res;
+  }
+
+  async function refreshPluginsList() {
+    if (!inTauri) return;
+    const list = await safeInvoke<PluginManifest[]>("list_plugins");
+    if (list) installedPlugins = list;
+  }
   let dropCooldownUntil = 0;
   let mediaInit = false;
   let prevTrackKey = "";
@@ -492,6 +520,7 @@
       pill_items: normalizePillItems(next.pill_items),
       left_tabs: normalizeLeftTabs(next.left_tabs),
       right_tabs: normalizeRightTabs(next.right_tabs),
+      action_items: normalizeActionItems(next.action_items),
       launcher_modes: normalizeLauncherModes(next.launcher_modes),
     };
     userSettings = normalized;
@@ -635,7 +664,14 @@
       const watchEvents = await safeInvoke<WatchEvent[]>("poll_watch_events");
       if (watchEvents && watchEvents.length > 0) {
         for (const ev of watchEvents) {
-          if (ev.kind === "download") stashShelf("file", ev.title, ev.path);
+          if (ev.kind !== "download") continue;
+          if (/^shelf-text-.*\.txt$/i.test(ev.title)) continue;
+          if (/\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(ev.path)) {
+            const thumb = (await safeInvoke<string>("read_image_data_url", { path: ev.path })) ?? "";
+            stashShelf("image", ev.title, ev.path, undefined, thumb || undefined);
+          } else {
+            stashShelf("file", ev.title, ev.path);
+          }
         }
         if (!hovered) {
           const first = watchEvents[0];
@@ -939,7 +975,8 @@
 
   function stashShelf(kind: ShelfItem["kind"], label: string, payload: string, mime?: string, thumb?: string) {
     const t = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
-    persistShelf([{ id: Date.now(), kind, label, payload, mime, thumb, time: t }, ...shelfItems].slice(0, 12));
+    const filtered = shelfItems.filter((s) => s.payload !== payload);
+    persistShelf([{ id: Date.now(), kind, label, payload, mime, thumb, time: t }, ...filtered].slice(0, 12));
   }
 
   function fileToDataUrl(file: File): Promise<string> {
@@ -1055,6 +1092,7 @@
           pill_items: normalizePillItems(saved.pill_items),
           left_tabs: normalizeLeftTabs(saved.left_tabs),
           right_tabs: normalizeRightTabs(saved.right_tabs),
+          action_items: normalizeActionItems(saved.action_items),
           launcher_modes: normalizeLauncherModes(saved.launcher_modes),
         };
       }
@@ -1067,6 +1105,7 @@
             pill_items: normalizePillItems(ev.payload.pill_items),
             left_tabs: normalizeLeftTabs(ev.payload.left_tabs),
             right_tabs: normalizeRightTabs(ev.payload.right_tabs),
+            action_items: normalizeActionItems(ev.payload.action_items),
             launcher_modes: normalizeLauncherModes(ev.payload.launcher_modes),
           };
         })
@@ -1171,6 +1210,84 @@
     window.addEventListener("keydown", onKeyDown);
     const unlistenLeave = inTauri ? listen("notch://pointer-left", () => handleMouseLeave()) : null;
     const unlistenNotif = inTauri ? listen<NotifPayload>("notch://notification", (ev) => handleIncomingNotif(ev.payload)) : null;
+    const unlistenCliOsd = inTauri
+      ? listen<CliOsdPayload>("notch://cli-osd", async (ev) => {
+          const p = ev.payload;
+          let imgUrl = "";
+          if (p.image) {
+            imgUrl = (await safeInvoke<string>("read_image_data_url", { path: p.image })) ?? "";
+          }
+          showBanner(
+            p.text,
+            p.duration || 2200,
+            resolveIcon(p.icon, "bell"),
+            p.color || "#a6e3a1",
+            null,
+            "",
+            imgUrl,
+            p.image || "",
+          );
+        })
+      : null;
+    const unlistenAddShelf = inTauri
+      ? listen<{ path: string }>("notch://add-shelf", async (ev) => {
+          const path = ev.payload?.path?.trim();
+          if (!path) return;
+          const label = path.split("/").pop() || path;
+          const isImg = /\.(png|jpe?g|webp|gif|avif|bmp|svg)$/i.test(path);
+          if (isImg) {
+            const thumb = (await safeInvoke<string>("read_image_data_url", { path })) ?? "";
+            stashShelf("image", label, path, undefined, thumb || undefined);
+          } else {
+            stashShelf("file", label, path);
+          }
+        })
+      : null;
+    const unlistenAddShelfText = inTauri
+      ? listen<{ text: string }>("notch://add-shelf-text", (ev) => {
+          const text = ev.payload?.text ?? "";
+          if (!text.trim()) return;
+          const label = text.trim().split(/\r?\n/)[0].slice(0, 40) || "Text";
+          stashShelf("text", label, text);
+        })
+      : null;
+    const unlistenCliProgress = inTauri
+      ? listen<CliProgressPayload>("notch://cli-progress", (ev) => {
+          const p = ev.payload;
+          const pct = Math.max(0, Math.min(100, Math.round(p.progress)));
+          const msg = p.label ? `${p.label} ${pct}%` : `${pct}%`;
+          const col = p.color || "#89b4fa";
+          showBanner(
+            msg,
+            p.duration || (pct >= 100 ? 1800 : 8000),
+            resolveIcon(p.icon, "download"),
+            col,
+            pct,
+            `linear-gradient(90deg, ${col}, #cba6f7)`,
+          );
+          if (!hovered) {
+            void safeInvoke("set_compact_input_width", { width: Math.max(280, osdBarWidth + 220) });
+          }
+        })
+      : null;
+    const unlistenCliHideOsd = inTauri
+      ? listen("notch://cli-hide-osd", () => {
+          if (bannerTimer) clearTimeout(bannerTimer);
+          bannerText = "";
+          bannerKind = "other";
+          bannerValue = null;
+          bannerImage = "";
+          bannerWorkspaces = null;
+          bannerActionPath = "";
+          if (!hovered) void safeInvoke("set_compact_input_width", { width: 280 });
+        })
+      : null;
+    const unlistenPluginsReload = inTauri
+      ? listen("notch://plugins-reload", () => {
+          void refreshPluginsList();
+          void refreshPluginPills();
+        })
+      : null;
     const unlistenToggle = inTauri
       ? listen("notch://toggle", () => {
           if (hovered && !launcherOpen) {
@@ -1280,6 +1397,9 @@
       }
     }, 1000);
     const sId = setInterval(() => handleIdleStatsTick(), 2000);
+    const pId = setInterval(() => {
+      if (!document.hidden && !hovered) void refreshPluginPills();
+    }, 2000);
     const oId = setInterval(() => {
       if (!document.hidden) void pollFastOsd();
     }, 450);
@@ -1291,17 +1411,26 @@
     };
     const tId = setInterval(() => void syncTheme(), 15_000);
     void pollFastOsd();
+    void refreshPluginsList();
+    void refreshPluginPills();
     void syncLocationByGps();
     void syncTheme();
     return () => {
       clearInterval(cId);
       clearInterval(sId);
+      clearInterval(pId);
       clearInterval(oId);
       clearInterval(gId);
       clearInterval(tId);
       if (unlistenSettings) void unlistenSettings.then((fn) => fn());
       if (unlistenLeave) void unlistenLeave.then((fn) => fn());
       if (unlistenNotif) void unlistenNotif.then((fn) => fn());
+      if (unlistenCliOsd) void unlistenCliOsd.then((fn) => fn());
+      if (unlistenAddShelf) void unlistenAddShelf.then((fn) => fn());
+      if (unlistenAddShelfText) void unlistenAddShelfText.then((fn) => fn());
+      if (unlistenCliProgress) void unlistenCliProgress.then((fn) => fn());
+      if (unlistenCliHideOsd) void unlistenCliHideOsd.then((fn) => fn());
+      if (unlistenPluginsReload) void unlistenPluginsReload.then((fn) => fn());
       if (unlistenToggle) void unlistenToggle.then((fn) => fn());
       if (unlistenLauncher) void unlistenLauncher.then((fn) => fn());
       if (unlistenLauncherMode) void unlistenLauncherMode.then((fn) => fn());
@@ -1615,6 +1744,29 @@
                     <Icon name="bell" size={10} />
                   </button>
                 {/if}
+              {:else if item.id.startsWith("plugin:")}
+                {@const plug = pluginPills.find((p) => `plugin:${p.id}` === item.id)}
+                {#if plug}
+                  <button
+                    type="button"
+                    class="pill-badge plugin-pill"
+                    style:background={`${plug.color || "#89b4fa"}22`}
+                    style:border={`1px solid ${plug.color || "#89b4fa"}4d`}
+                    style:color={plug.color || "#89b4fa"}
+                    title={plug.tooltip || plug.name}
+                    onclick={async (e) => {
+                      e.stopPropagation();
+                      const res = await safeInvoke<string | null>("trigger_plugin_click", { id: plug.id });
+                      if (res) showBanner(res, 2000, resolveIcon(plug.icon, "plugin"), plug.color || "#89b4fa");
+                      void refreshPluginPills();
+                    }}
+                  >
+                    {#if plug.icon}
+                      <Icon name={resolveIcon(plug.icon, "plugin")} size={10} color={plug.color || "#89b4fa"} />
+                    {/if}
+                    <span>{plug.text}</span>
+                  </button>
+                {/if}
               {/if}
             {/if}
           {/each}
@@ -1664,6 +1816,7 @@
           <CalendarCard
             items={agendaItems}
             tabConfig={userSettings.left_tabs}
+            plugins={installedPlugins}
             lang={userSettings.language}
             weatherEnabled={userSettings.weather_enabled}
             weatherCity={userSettings.weather_city}
@@ -1778,6 +1931,11 @@
                     <button class:active={sysTabId === "tools"} onclick={() => (sysTabId = "tools")}>
                       <Icon name="tools" size={12} />{#if sysTabId === "tools"}<span>{tr("tab.tools")}</span>{/if}
                     </button>
+                  {:else if tab.id.startsWith("plugin:")}
+                    {@const pMeta = installedPlugins.find((p) => `plugin:${p.id}` === tab.id)}
+                    <button class:active={sysTabId === tab.id} onclick={() => (sysTabId = tab.id)}>
+                      <Icon name={resolveIcon(pMeta?.icon || "plugin", "plugin")} size={12} />{#if sysTabId === tab.id}<span>{pMeta?.tab_label || pMeta?.name || tab.id.slice(7)}</span>{/if}
+                    </button>
                   {/if}
                 {/each}
               </nav>
@@ -1848,6 +2006,8 @@
                           {caffeine}
                           {darkMode}
                           {dnd}
+                          actionConfig={userSettings.action_items}
+                          plugins={installedPlugins}
                           lang={userSettings.language}
                           onCyclePower={() => void cyclePower()}
                           onToggleCaffeine={async () => {
@@ -1903,6 +2063,7 @@
                           }}
                           onRemove={(id) => persistShelf(shelfItems.filter((s) => s.id !== id))}
                           onClear={() => persistShelf([])}
+                          onToast={(msg) => showBanner(msg, 2200, "shelf", "#a6e3a1")}
                         />
                       {:else if tab.id === "tools"}
                         <ToolsTab
@@ -1911,6 +2072,13 @@
                           lang={userSettings.language}
                           onPickScreenColor={pickScreenColorGlobal}
                           onToast={(msg) => showBanner(msg, 1500, "tools", "#94e2d5")}
+                        />
+                      {:else if tab.id.startsWith("plugin:")}
+                        {@const pMeta = installedPlugins.find((p) => `plugin:${p.id}` === tab.id)}
+                        <PluginTabView
+                          pluginId={tab.id.slice(7)}
+                          fallbackTitle={pMeta?.tab_label || pMeta?.name || tab.id.slice(7)}
+                          onToast={(msg) => showBanner(msg, 1500, "plugin", "#94e2d5")}
                         />
                       {/if}
                     </div>

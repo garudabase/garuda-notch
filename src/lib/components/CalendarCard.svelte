@@ -6,15 +6,19 @@
     safeInvoke,
     type AgendaItem,
     type LeftTabId,
+    type PluginManifest,
     type TabItemConfig,
   } from "../ipc";
+  import { ICON_PATHS, type IconName } from "../icons/paths";
   import Icon from "./Icon.svelte";
+  import PluginTabView from "./PluginTabView.svelte";
   import WeatherTab, { type WeatherData } from "./WeatherTab.svelte";
   import { t, type Lang } from "../i18n";
 
   interface Props {
     items: AgendaItem[];
     tabConfig?: TabItemConfig<LeftTabId>[];
+    plugins?: PluginManifest[];
     lang?: Lang;
     weatherEnabled?: boolean;
     weatherCity?: string;
@@ -26,6 +30,7 @@
   let {
     items,
     tabConfig = DEFAULT_LEFT_TABS,
+    plugins = [],
     lang = "en",
     weatherEnabled = true,
     weatherCity = "Jakarta",
@@ -148,14 +153,19 @@
 
   const LEFT_TAB_KEY = "garuda-notch-left-tab-id";
   const visibleTabs = $derived.by(() => {
-    const list = normalizeLeftTabs(tabConfig).filter((t) => t.visible && (t.id !== "weather" || weatherEnabled));
+    const list = normalizeLeftTabs(tabConfig, plugins).filter((t) => t.visible && (t.id !== "weather" || weatherEnabled));
     return list.length > 0 ? list : [{ id: "calendar" as LeftTabId, visible: true }];
   });
+
+  function resolveLeftIcon(name?: string): IconName {
+    if (name && Object.prototype.hasOwnProperty.call(ICON_PATHS, name)) return name as IconName;
+    return "plugin";
+  }
 
   function loadLeftTab(): LeftTabId {
     if (typeof localStorage === "undefined") return "calendar";
     const raw = localStorage.getItem(LEFT_TAB_KEY) as LeftTabId | null;
-    if (raw === "calendar" || raw === "agenda" || raw === "notes" || raw === "weather") {
+    if (raw === "calendar" || raw === "agenda" || raw === "notes" || raw === "weather" || raw?.startsWith("plugin:")) {
       return raw === "weather" && !weatherEnabled ? "calendar" : raw;
     }
     return "calendar";
@@ -382,6 +392,11 @@
         <button class:active={pageId === "weather"} onclick={() => (pageId = "weather")} aria-label="Weather">
           <Icon name="cloud" size={12} />{#if pageId === "weather"}<span>{t(lang, "tab.weather")}</span>{:else if weather}<span>{weather.temp}°</span>{/if}
         </button>
+      {:else if tab.id.startsWith("plugin:")}
+        {@const pMeta = plugins.find((p) => `plugin:${p.id}` === tab.id)}
+        <button class:active={pageId === tab.id} onclick={() => (pageId = tab.id)} aria-label={pMeta?.tab_label || pMeta?.name || "Plugin"}>
+          <Icon name={resolveLeftIcon(pMeta?.icon)} size={12} />{#if pageId === tab.id}<span>{pMeta?.tab_label || pMeta?.name || tab.id.slice(7)}</span>{/if}
+        </button>
       {/if}
     {/each}
     {#if pageId === "agenda" && selectedDate !== fmtDate(today.getFullYear(), today.getMonth(), today.getDate())}
@@ -479,6 +494,11 @@
         </div>
         <input bind:this={noteFileInput} type="file" accept=".txt,.md,text/plain" hidden onchange={handleNoteFilePick} />
       </div>
+    </div>
+  {:else if pageId.startsWith("plugin:")}
+    {@const pMeta = plugins.find((p) => `plugin:${p.id}` === pageId)}
+    <div class="notes-wrap" style="overflow-y:auto;">
+      <PluginTabView pluginId={pageId.slice(7)} fallbackTitle={pMeta?.tab_label || pMeta?.name || pageId.slice(7)} />
     </div>
   {:else}
     <WeatherTab {weather} city={weatherCity} loading={wxLoading} {lang} onRefresh={() => void loadWeather(true)} />

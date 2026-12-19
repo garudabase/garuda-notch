@@ -1,7 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { safeInvoke, type ClipItem } from "../ipc";
+  import {
+    DEFAULT_ACTION_ITEMS,
+    normalizeActionItems,
+    safeInvoke,
+    type ActionItemId,
+    type ClipItem,
+    type PluginManifest,
+    type TabItemConfig,
+  } from "../ipc";
   import AudioMixerPanel from "./AudioMixerPanel.svelte";
+  import { ICON_PATHS, type IconName } from "../icons/paths";
   import Icon from "./Icon.svelte";
   import { t, type I18nKey, type Lang } from "../i18n";
 
@@ -10,6 +19,8 @@
     caffeine: boolean;
     darkMode: boolean;
     dnd: boolean;
+    actionConfig?: TabItemConfig<ActionItemId>[];
+    plugins?: PluginManifest[];
     lang?: Lang;
     onCyclePower: () => void;
     onToggleCaffeine: () => void;
@@ -20,10 +31,24 @@
   }
 
   let {
-    powerProfile, caffeine, darkMode, dnd, lang = "en",
+    powerProfile, caffeine, darkMode, dnd,
+    actionConfig = DEFAULT_ACTION_ITEMS,
+    plugins = [],
+    lang = "en",
     onCyclePower, onToggleCaffeine, onToggleDark, onToggleDnd, onOpenSettings = () => {}, onActionToast,
   }: Props = $props();
   const tr = (k: I18nKey) => t(lang, k);
+  const visibleActions = $derived(normalizeActionItems(actionConfig, plugins).filter((a) => a.visible));
+
+  function resolveIcon(name?: string): IconName {
+    if (name && Object.prototype.hasOwnProperty.call(ICON_PATHS, name)) return name as IconName;
+    return "plugin";
+  }
+
+  async function runPluginAction(pluginId: string, fallbackLabel: string) {
+    const res = await safeInvoke<string | null>("trigger_plugin_click", { id: pluginId });
+    onActionToast(res || `${fallbackLabel} ✓`);
+  }
 
   let subView = $state<"main" | "clip" | "mixer">("main");
   let clips = $state<ClipItem[]>([]);
@@ -79,38 +104,56 @@
 {#if subView === "main"}
   <div class="actions-wrap">
     <div class="toggles-grid">
-      <button class="tile" onclick={onCyclePower}>
-        <Icon name="cpu" size={16} color="#89b4fa" />
-        <span>{powerProfile === "performance" ? tr("act.perf") : powerProfile === "power-saver" ? tr("act.saver") : tr("act.balanced")}</span>
-      </button>
-      <button class="tile" class:active={caffeine} onclick={onToggleCaffeine}>
-        <Icon name="caffeine" size={16} color={caffeine ? "#cba6f7" : "#eae2d4"} />
-        <span>{caffeine ? tr("act.awake") : tr("act.caffeine")}</span>
-      </button>
-      <button class="tile" onclick={onToggleDark}>
-        <Icon name={darkMode ? "moon" : "sun"} size={16} color="#f9e2af" />
-        <span>{darkMode ? tr("act.dark") : tr("act.light")}</span>
-      </button>
-      <button class="tile" onclick={() => onActionToast("Screenshot Saved!")}>
-        <Icon name="shot" size={16} color="#94e2d5" />
-        <span>{tr("act.shot")}</span>
-      </button>
-      <button class="tile" onclick={openClipView}>
-        <Icon name="clip" size={16} color="#74c7ec" />
-        <span>{tr("act.clip")}</span>
-      </button>
-      <button class="tile" onclick={() => (subView = "mixer")}>
-        <Icon name="sliders" size={16} color="#cba6f7" />
-        <span>{tr("act.mixer")}</span>
-      </button>
-      <button class="tile" class:dnd-active={dnd} onclick={onToggleDnd}>
-        <Icon name="bell" size={16} color={dnd ? "#f38ba8" : "#f9e2af"} />
-        <span>{dnd ? tr("act.dndOn") : tr("act.dnd")}</span>
-      </button>
-      <button class="tile" onclick={onOpenSettings}>
-        <Icon name="settings" size={16} color="#a6e3a1" />
-        <span>{tr("act.prefs")}</span>
-      </button>
+      {#each visibleActions as item (item.id)}
+        {#if item.id === "power"}
+          <button class="tile" onclick={onCyclePower}>
+            <Icon name="cpu" size={16} color="#89b4fa" />
+            <span>{powerProfile === "performance" ? tr("act.perf") : powerProfile === "power-saver" ? tr("act.saver") : tr("act.balanced")}</span>
+          </button>
+        {:else if item.id === "caffeine"}
+          <button class="tile" class:active={caffeine} onclick={onToggleCaffeine}>
+            <Icon name="caffeine" size={16} color={caffeine ? "#cba6f7" : "#eae2d4"} />
+            <span>{caffeine ? tr("act.awake") : tr("act.caffeine")}</span>
+          </button>
+        {:else if item.id === "theme"}
+          <button class="tile" onclick={onToggleDark}>
+            <Icon name={darkMode ? "moon" : "sun"} size={16} color="#f9e2af" />
+            <span>{darkMode ? tr("act.dark") : tr("act.light")}</span>
+          </button>
+        {:else if item.id === "shot"}
+          <button class="tile" onclick={() => onActionToast("Screenshot Saved!")}>
+            <Icon name="shot" size={16} color="#94e2d5" />
+            <span>{tr("act.shot")}</span>
+          </button>
+        {:else if item.id === "clip"}
+          <button class="tile" onclick={openClipView}>
+            <Icon name="clip" size={16} color="#74c7ec" />
+            <span>{tr("act.clip")}</span>
+          </button>
+        {:else if item.id === "mixer"}
+          <button class="tile" onclick={() => (subView = "mixer")}>
+            <Icon name="sliders" size={16} color="#cba6f7" />
+            <span>{tr("act.mixer")}</span>
+          </button>
+        {:else if item.id === "dnd"}
+          <button class="tile" class:dnd-active={dnd} onclick={onToggleDnd}>
+            <Icon name="bell" size={16} color={dnd ? "#f38ba8" : "#f9e2af"} />
+            <span>{dnd ? tr("act.dndOn") : tr("act.dnd")}</span>
+          </button>
+        {:else if item.id === "prefs"}
+          <button class="tile" onclick={onOpenSettings}>
+            <Icon name="settings" size={16} color="#a6e3a1" />
+            <span>{tr("act.prefs")}</span>
+          </button>
+        {:else if item.id.startsWith("plugin:")}
+          {@const pMeta = plugins.find((p) => `plugin:${p.id}` === item.id)}
+          {@const label = pMeta?.tab_label || pMeta?.name || item.id.slice(7)}
+          <button class="tile" onclick={() => void runPluginAction(item.id.slice(7), label)}>
+            <Icon name={resolveIcon(pMeta?.icon)} size={16} color="#94e2d5" />
+            <span>{label}</span>
+          </button>
+        {/if}
+      {/each}
     </div>
   </div>
 {:else if subView === "mixer"}
@@ -148,17 +191,19 @@
 
 <style>
   .actions-wrap, .sub-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; }
+  .actions-wrap { overflow-y: auto; overflow-x: hidden; padding-right: 2px; }
   .row-between { display: flex; justify-content: space-between; align-items: center; }
   .link-btn { font-size: 11px; font-weight: 700; color: #eae2d4; background: none; border: none; padding: 0; font-family: inherit; cursor: pointer; }
   .icon-row { display: inline-flex; align-items: center; gap: 5px; }
 
-  .toggles-grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: 1fr; gap: 7px; }
+  .toggles-grid { flex: 1; display: grid; grid-template-columns: repeat(4, 1fr); grid-auto-rows: minmax(76px, 1fr); gap: 7px; }
   .tile {
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 6px 4px;
     background: rgba(255, 255, 255, 0.08); border: 1px solid rgba(255, 255, 255, 0.1);
     border-radius: 12px; color: #eae2d4; font: inherit; font-size: 10.5px; font-weight: 700;
     cursor: pointer; transition: transform 170ms cubic-bezier(0.34, 1.56, 0.64, 1), background 120ms, border-color 120ms;
   }
+  .tile span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tile:hover { background: rgba(255, 255, 255, 0.15); transform: translateY(-1px) scale(1.02); }
   .tile:active { transform: scale(0.93); }
   .tile.active { background: rgba(199, 197, 211, 0.24); color: #c7c5d3; }

@@ -126,6 +126,20 @@ pub fn get_connectivity() -> ConnectivityState {
                 .map(|l| l.trim_start_matches("yes:").to_string())
         })
         .filter(|s| !s.is_empty())
+        .or_else(|| {
+            run_cmd("nmcli", &["-t", "-f", "TYPE,STATE,CONNECTION", "dev", "status"]).and_then(|out| {
+                out.lines()
+                    .find(|l| l.starts_with("ethernet:connected:"))
+                    .map(|l| {
+                        let conn = l.trim_start_matches("ethernet:connected:").trim();
+                        if conn.is_empty() {
+                            "Ethernet (LAN)".to_string()
+                        } else {
+                            format!("LAN · {conn}")
+                        }
+                    })
+            })
+        })
         .unwrap_or_else(|| "Disconnected".to_string());
 
     let bt_on = run_cmd("bluetoothctl", &["show"])

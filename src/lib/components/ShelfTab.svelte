@@ -3,7 +3,13 @@
   import { scale } from "svelte/transition";
   import { cubicOut } from "svelte/easing";
   import Icon from "./Icon.svelte";
+  import { ICON_PATHS, type IconName } from "../icons/paths";
+  import { safeInvoke, type PluginShelfAction } from "../ipc";
   import { t, type I18nKey, type Lang } from "../i18n";
+
+  function resolveIcon(name?: string, fallback: IconName = "plugin"): IconName {
+    return name && name in ICON_PATHS ? (name as IconName) : fallback;
+  }
 
   export interface ShelfItem {
     id: number;
@@ -34,10 +40,68 @@
     onCopyItem: (item: ShelfItem) => void;
     onRemove: (id: number) => void;
     onClear: () => void;
+    onToast?: (msg: string) => void;
   }
 
-  let { items, lang = "en", onCopyItem, onRemove, onClear }: Props = $props();
+  let { items, lang = "en", onCopyItem, onRemove, onClear, onToast }: Props = $props();
   const tr = (k: I18nKey) => t(lang, k);
+
+  let wrapEl = $state<HTMLDivElement | null>(null);
+  let menuItem = $state<ShelfItem | null>(null);
+  let menuX = $state(0);
+  let menuY = $state(0);
+  let menuActions = $state<PluginShelfAction[]>([]);
+  let loadingActions = $state(false);
+  let menuSeq = 0;
+
+  function isLocalFile(item: ShelfItem): boolean {
+    return item.kind === "file" || item.payload.startsWith("/") || item.payload.startsWith("file://");
+  }
+
+  async function openItemMenu(e: MouseEvent, item: ShelfItem) {
+    e.preventDefault();
+    e.stopPropagation();
+    const rect = wrapEl?.getBoundingClientRect();
+    const rawX = rect ? e.clientX - rect.left : 12;
+    const rawY = rect ? e.clientY - rect.top : 12;
+    const maxW = rect ? Math.max(160, rect.width - 175) : 140;
+    const maxH = rect ? Math.max(80, rect.height - 140) : 100;
+    menuX = Math.max(4, Math.min(rawX, maxW));
+    menuY = Math.max(4, Math.min(rawY, maxH));
+    menuItem = item;
+    menuActions = [];
+    loadingActions = true;
+    const seq = ++menuSeq;
+    const acts = await safeInvoke<PluginShelfAction[]>("list_shelf_actions", {
+      kind: item.kind,
+      label: item.label,
+      payload: item.payload,
+    });
+    if (seq === menuSeq && menuItem?.id === item.id) {
+      menuActions = acts ?? [];
+      loadingActions = false;
+    }
+  }
+
+  function closeMenu() {
+    menuItem = null;
+    menuActions = [];
+    loadingActions = false;
+  }
+
+  async function triggerShelfAction(act: PluginShelfAction) {
+    const item = menuItem;
+    closeMenu();
+    if (!item) return;
+    const res = await safeInvoke<string | null>("run_shelf_plugin_action", {
+      pluginId: act.plugin_id,
+      actionId: act.action_id,
+      kind: item.kind,
+      label: item.label,
+      payload: item.payload,
+    });
+    if (res) onToast?.(res);
+  }
 
   function handleDragStart(e: DragEvent, item: ShelfItem) {
     if (!e.dataTransfer) return;
@@ -48,7 +112,12 @@
   }
 </script>
 
-<div class="shelf-wrap">
+<svelte:window
+  onclick={() => { if (menuItem) closeMenu(); }}
+  onkeydown={(e) => { if (e.key === "Escape" && menuItem) closeMenu(); }}
+/>
+
+<div class="shelf-wrap" bind:this={wrapEl}>
   <div class="shelf-head">
     <span class="title">{tr("shelf.title")} ({items.length})</span>
     {#if items.length > 0}
@@ -73,7 +142,8 @@
           tabindex="0"
           draggable="true"
           ondragstart={(e) => handleDragStart(e, item)}
-          onclick={() => onCopyItem(item)}
+          oncontextmenu={(e) => void openItemMenu(e, item)}
+          onclick={() => { if (menuItem) { closeMenu(); return; } onCopyItem(item); }}
           onkeydown={(e) => e.key === "Enter" && onCopyItem(item)}
         >
           <div class="thumb">
@@ -99,10 +169,63 @@
       {/each}
     </div>
   {/if}
+
+  {#if menuItem}
+    <div
+      class="shelf-ctx"
+      style:left={`${menuX}px`}
+      style:top={`${menuY}px`}
+      role="menu"
+      tabindex="-1"
+      onclick={(e) => e.stopPropagation()}
+      onkeydown={(e) => { if (e.key === "Escape") closeMenu(); }}
+      oncontextmenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+    >
+      <button type="button" class="ctx-item" onclick={() => { const it = menuItem; closeMenu(); if (it) onCopyItem(it); }}>
+        <Icon name="clip" size={11} color="#a6e3a1" />
+        <span>{lang === "id" ? "Salin" : "Copy"}</span>
+      </button>
+      {#if isLocalFile(menuItem)}
+        <button
+          type="button"
+          class="ctx-item"
+          onclick={() => {
+            const p = menuItem?.payload.replace(/^file:\/\//, "") ?? "";
+            closeMenu();
+            if (p) void safeInvoke("open_local_path", { path: p });
+          }}
+        >
+          <Icon name="notes" size={11} color="#89b4fa" />
+          <span>{lang === "id" ? "Buka File" : "Open"}</span>
+        </button>
+      {/if}
+      {#if loadingActions}
+        <div class="ctx-sep"></div>
+        <div class="ctx-hint">{lang === "id" ? "Memuat aksi plugin..." : "Loading plugins..."}</div>
+      {:else if menuActions.length > 0}
+        <div class="ctx-sep"></div>
+        {#each menuActions as act (`${act.plugin_id}:${act.action_id}`)}
+          <button type="button" class="ctx-item" onclick={() => void triggerShelfAction(act)}>
+            <Icon name={resolveIcon(act.icon, "plugin")} size={11} color={act.color || "#89b4fa"} />
+            <span class="ctx-lbl">{act.label}</span>
+          </button>
+        {/each}
+      {/if}
+      <div class="ctx-sep"></div>
+      <button
+        type="button"
+        class="ctx-item danger"
+        onclick={() => { const id = menuItem?.id; closeMenu(); if (id !== undefined) onRemove(id); }}
+      >
+        <Icon name="close" size={11} color="#f38ba8" />
+        <span>{lang === "id" ? "Hapus" : "Remove"}</span>
+      </button>
+    </div>
+  {/if}
 </div>
 
 <style>
-  .shelf-wrap { display: flex; flex-direction: column; gap: 7px; height: 100%; }
+  .shelf-wrap { position: relative; display: flex; flex-direction: column; gap: 7px; height: 100%; }
   .shelf-head { display: flex; justify-content: space-between; align-items: center; }
   .title { font-size: 11px; font-weight: 700; color: #eae2d4; }
   .clear-btn {
@@ -145,4 +268,25 @@
   }
   .del:hover { color: #f38ba8; background: rgba(243, 139, 168, 0.16); transform: scale(1.1); }
   .del:active { transform: scale(0.85); }
+
+  .shelf-ctx {
+    position: absolute; z-index: 40; min-width: 165px; max-width: 220px;
+    padding: 4px; border-radius: 10px;
+    background: rgba(18, 19, 26, 0.96); border: 1px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55);
+    display: flex; flex-direction: column; gap: 2px;
+    animation: fadeIn 120ms ease-out;
+  }
+  .ctx-item {
+    display: flex; align-items: center; gap: 7px; width: 100%;
+    padding: 5px 8px; border: none; border-radius: 7px; background: transparent;
+    color: #eae2d4; font: inherit; font-size: 10px; font-weight: 600; text-align: left; cursor: pointer;
+    transition: background 100ms;
+  }
+  .ctx-item:hover { background: rgba(255, 255, 255, 0.11); }
+  .ctx-item.danger { color: #f38ba8; }
+  .ctx-item.danger:hover { background: rgba(243, 139, 168, 0.16); }
+  .ctx-lbl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ctx-sep { height: 1px; background: rgba(255, 255, 255, 0.08); margin: 2px 4px; }
+  .ctx-hint { padding: 4px 8px; font-size: 9px; color: #7a7368; }
 </style>

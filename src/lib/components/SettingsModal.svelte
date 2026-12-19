@@ -2,29 +2,35 @@
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import {
+    DEFAULT_ACTION_ITEMS,
     DEFAULT_LAUNCHER_MODES,
     DEFAULT_LEFT_TABS,
     DEFAULT_PILL_ITEMS,
     DEFAULT_RIGHT_TABS,
+    normalizeActionItems,
     normalizeLauncherModes,
     normalizeLeftTabs,
     normalizePillItems,
     normalizeRightTabs,
     safeInvoke,
+    type ActionItemId,
     type LauncherModeId,
     type LeftTabId,
     type PillItemConfig,
     type PillItemId,
     type PillMode,
+    type PluginManifest,
     type RightTabId,
     type SystemThemePalette,
     type TabItemConfig,
     type UserSettings,
   } from "../ipc";
-  import type { IconName } from "../icons/paths";
+  import { listen } from "@tauri-apps/api/event";
+  import { ICON_PATHS, type IconName } from "../icons/paths";
   import { t, type I18nKey } from "../i18n";
   import Icon from "./Icon.svelte";
   import GarudaLogo from "./GarudaLogo.svelte";
+  import PluginsSettingsTab from "./PluginsSettingsTab.svelte";
   import Slider from "./Slider.svelte";
 
   interface Props {
@@ -36,11 +42,12 @@
 
   let { settings, standalone = false, onUpdate, onClose }: Props = $props();
 
-  type TabId = "appearance" | "notch" | "launcher" | "ai" | "behavior" | "notifications" | "system" | "about";
+  type TabId = "appearance" | "notch" | "launcher" | "plugins" | "ai" | "behavior" | "notifications" | "system" | "about";
   const TABS: { id: TabId; labelKey: I18nKey; icon: IconName }[] = [
     { id: "appearance", labelKey: "settings.tab.appearance", icon: "palette" },
     { id: "notch", labelKey: "settings.tab.notch", icon: "sliders" },
     { id: "launcher", labelKey: "settings.tab.launcher", icon: "search" },
+    { id: "plugins", labelKey: "settings.tab.plugins", icon: "plugin" },
     { id: "ai", labelKey: "settings.tab.ai", icon: "cloud" },
     { id: "behavior", labelKey: "settings.tab.behavior", icon: "actions" },
     { id: "notifications", labelKey: "settings.tab.notifications", icon: "bell" },
@@ -49,7 +56,7 @@
   ];
   const tr = (key: I18nKey) => t(settings.language, key);
 
-  const PILL_META: Record<PillItemId, { label: string; icon?: IconName; color: string; hasAuto: boolean; hint: string }> = {
+  const PILL_META: Record<string, { label: string; icon?: IconName; color: string; hasAuto: boolean; hint: string }> = {
     garuda: { label: "GarudaBase Logo", color: "#f59e0b", hasAuto: false, hint: "Brand icon" },
     clock: { label: "Clock", icon: "timer", color: "#eae2d4", hasAuto: false, hint: "Current time" },
     cpu: { label: "CPU", icon: "cpu", color: "#89b4fa", hasAuto: true, hint: "Auto: ≥ 80% load" },
@@ -64,18 +71,19 @@
     notif: { label: "Notifications", icon: "bell", color: "#f9e2af", hasAuto: true, hint: "Auto: saat ada notif" },
   };
 
-  let notchSub = $state<"pill" | "left" | "right">("pill");
+  let installedPlugins = $state<PluginManifest[]>([]);
+  let notchSub = $state<"pill" | "left" | "right" | "actions">("pill");
   let dragIdx = $state<number | null>(null);
   let overIdx = $state<number | null>(null);
 
-  const LEFT_TAB_META: Record<LeftTabId, { label: string; icon: IconName; color: string }> = {
+  const LEFT_TAB_META: Record<string, { label: string; icon: IconName; color: string }> = {
     calendar: { label: "Calendar", icon: "calendar", color: "#89b4fa" },
     agenda: { label: "Agenda", icon: "agenda", color: "#cba6f7" },
     notes: { label: "Notes", icon: "notes", color: "#a6e3a1" },
     weather: { label: "Weather", icon: "cloud", color: "#f9e2af" },
   };
 
-  const RIGHT_TAB_META: Record<RightTabId, { label: string; icon: IconName; color: string }> = {
+  const RIGHT_TAB_META: Record<string, { label: string; icon: IconName; color: string }> = {
     system: { label: "System & Media", icon: "system", color: "#89b4fa" },
     notif: { label: "Notifications", icon: "bell", color: "#f9e2af" },
     actions: { label: "Action Center", icon: "actions", color: "#cba6f7" },
@@ -83,6 +91,70 @@
     shelf: { label: "Drop Shelf", icon: "shelf", color: "#fab387" },
     tools: { label: "Tools", icon: "tools", color: "#94e2d5" },
   };
+
+  const ACTION_ITEM_META: Record<string, { label: string; icon: IconName; color: string }> = {
+    power: { label: "Power Profile", icon: "cpu", color: "#89b4fa" },
+    caffeine: { label: "Caffeine", icon: "caffeine", color: "#cba6f7" },
+    theme: { label: "Dark / Light Mode", icon: "moon", color: "#f9e2af" },
+    shot: { label: "Screenshot", icon: "shot", color: "#94e2d5" },
+    clip: { label: "Clipboard", icon: "clip", color: "#74c7ec" },
+    mixer: { label: "Audio & Mixer", icon: "sliders", color: "#cba6f7" },
+    dnd: { label: "Do Not Disturb", icon: "bell", color: "#f38ba8" },
+    prefs: { label: "Settings", icon: "settings", color: "#a6e3a1" },
+  };
+
+  function getActionItemMeta(id: string) {
+    if (ACTION_ITEM_META[id]) return ACTION_ITEM_META[id];
+    const p = findPlugin(id);
+    return {
+      label: p ? `${p.tab_label || p.name} (Plugin)` : id.replace(/^plugin:/, ""),
+      icon: safeIcon(p?.icon, "plugin"),
+      color: "#94e2d5",
+    };
+  }
+
+  function safeIcon(name?: string, fallback: IconName = "plugin"): IconName {
+    if (name && Object.prototype.hasOwnProperty.call(ICON_PATHS, name)) return name as IconName;
+    return fallback;
+  }
+
+  function findPlugin(id: string): PluginManifest | undefined {
+    if (!id.startsWith("plugin:")) return undefined;
+    const rawId = id.slice(7);
+    return installedPlugins.find((p) => p.id === rawId);
+  }
+
+  function getPillMeta(id: string) {
+    if (PILL_META[id]) return PILL_META[id];
+    const p = findPlugin(id);
+    return {
+      label: p ? `${p.name} (Plugin)` : id.replace(/^plugin:/, ""),
+      icon: safeIcon(p?.icon, "plugin"),
+      color: "#94e2d5",
+      hasAuto: false,
+      hint: p?.description || "Plugin widget",
+    };
+  }
+
+  function getLeftTabMeta(id: string) {
+    if (LEFT_TAB_META[id]) return LEFT_TAB_META[id];
+    const p = findPlugin(id);
+    return {
+      label: p ? `${p.tab_label || p.name} (Plugin)` : id.replace(/^plugin:/, ""),
+      icon: safeIcon(p?.icon, "plugin"),
+      color: "#94e2d5",
+    };
+  }
+
+  function getRightTabMeta(id: string) {
+    if (RIGHT_TAB_META[id]) return RIGHT_TAB_META[id];
+    const p = findPlugin(id);
+    return {
+      label: p ? `${p.tab_label || p.name} (Plugin)` : id.replace(/^plugin:/, ""),
+      icon: safeIcon(p?.icon, "plugin"),
+      color: "#94e2d5",
+    };
+  }
 
   const LAUNCHER_MODE_META: Record<LauncherModeId, { label: string; icon: IconName; color: string; hint: string }> = {
     apps: { label: "Apps", icon: "search", color: "#89b4fa", hint: "Desktop apps, calc, !actions, > cmd" },
@@ -92,9 +164,10 @@
     files: { label: "Files", icon: "shelf", color: "#fab387", hint: "Quick search Projects/Downloads/Docs" },
   };
 
-  const pillItems = $derived(normalizePillItems(settings.pill_items));
-  const leftTabs = $derived(normalizeLeftTabs(settings.left_tabs));
-  const rightTabs = $derived(normalizeRightTabs(settings.right_tabs));
+  const pillItems = $derived(normalizePillItems(settings.pill_items, installedPlugins));
+  const leftTabs = $derived(normalizeLeftTabs(settings.left_tabs, installedPlugins));
+  const rightTabs = $derived(normalizeRightTabs(settings.right_tabs, installedPlugins));
+  const actionItems = $derived(normalizeActionItems(settings.action_items, installedPlugins));
   const launcherModes = $derived(normalizeLauncherModes(settings.launcher_modes));
 
   function toggleLauncherMode(id: LauncherModeId) {
@@ -156,6 +229,21 @@
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     patch({ right_tabs: next });
+  }
+
+  function toggleActionItem(id: ActionItemId) {
+    const visibleCount = actionItems.filter((a) => a.visible).length;
+    const target = actionItems.find((a) => a.id === id);
+    if (target?.visible && visibleCount <= 1) return;
+    patch({ action_items: actionItems.map((a) => (a.id === id ? { ...a, visible: !a.visible } : a)) });
+  }
+
+  function reorderActionItems(from: number, to: number) {
+    if (from === to || from < 0 || to < 0 || from >= actionItems.length || to >= actionItems.length) return;
+    const next = [...actionItems];
+    const [moved] = next.splice(from, 1);
+    next.splice(to, 0, moved);
+    patch({ action_items: next });
   }
 
   const KNOWN_APPS = ["Spotify", "Discord", "Brave", "Telegram", "Slack"];
@@ -302,7 +390,20 @@
     void safeInvoke<string[]>("list_monitors").then((list) => {
       if (list && list.length > 0) monitors = list;
     });
+    void safeInvoke<PluginManifest[]>("list_plugins").then((list) => {
+      if (list) installedPlugins = list;
+    });
+    const unlistenPlug = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
+      ? listen("notch://plugins-reload", () => {
+          void safeInvoke<PluginManifest[]>("list_plugins").then((list) => {
+            if (list) installedPlugins = list;
+          });
+        })
+      : null;
     void refreshSystemTheme();
+    return () => {
+      if (unlistenPlug) void unlistenPlug.then((fn) => fn());
+    };
   });
 </script>
 
@@ -440,6 +541,7 @@
             <button type="button" class:selected={notchSub === "pill"} onclick={() => (notchSub = "pill")}>{tr("notch.sub.pill")}</button>
             <button type="button" class:selected={notchSub === "left"} onclick={() => (notchSub = "left")}>{tr("notch.sub.left")}</button>
             <button type="button" class:selected={notchSub === "right"} onclick={() => (notchSub = "right")}>{tr("notch.sub.right")}</button>
+            <button type="button" class:selected={notchSub === "actions"} onclick={() => (notchSub = "actions")}>Actions</button>
           </div>
 
           {#if notchSub === "pill"}
@@ -448,7 +550,8 @@
               <div class="pill-preview">
                 {#each pillItems as item (item.id)}
                   {#if item.mode !== "off"}
-                    <span class="pv-chip" class:auto={item.mode === "auto"} title={`${PILL_META[item.id].label} (${item.mode})`}>
+                    {@const pvMeta = getPillMeta(item.id)}
+                    <span class="pv-chip" class:auto={item.mode === "auto"} title={`${pvMeta.label} (${item.mode})`}>
                       {#if item.id === "garuda"}
                         <GarudaLogo size={11} />
                       {:else if item.id === "clock"}
@@ -461,8 +564,8 @@
                         <Icon name="storage" size={10} color="#fab387" /><span>89%</span>
                       {:else if item.id === "battery"}
                         <Icon name="battery" size={10} color="#a6e3a1" /><span>82%</span>
-                      {:else if PILL_META[item.id].icon}
-                        <Icon name={PILL_META[item.id].icon!} size={10} color={PILL_META[item.id].color} />
+                      {:else if pvMeta.icon}
+                        <Icon name={pvMeta.icon} size={10} color={pvMeta.color} />
                       {/if}
                     </span>
                   {/if}
@@ -477,7 +580,7 @@
 
             <div class="dnd-list">
               {#each pillItems as item, idx (item.id)}
-                {@const meta = PILL_META[item.id]}
+                {@const meta = getPillMeta(item.id)}
                 <div
                   class="dnd-row"
                   class:dragging={dragIdx === idx}
@@ -552,7 +655,7 @@
             </div>
             <div class="dnd-list">
               {#each leftTabs as item, idx (item.id)}
-                {@const meta = LEFT_TAB_META[item.id]}
+                {@const meta = getLeftTabMeta(item.id)}
                 <div
                   class="dnd-row"
                   class:dragging={dragIdx === idx}
@@ -589,14 +692,14 @@
               {/each}
             </div>
 
-          {:else}
+          {:else if notchSub === "right"}
             <div class="row-between" style="margin-bottom:0;">
               <span class="group-label" style="margin:0;">Urutan & tampil/sembunyi tab kanan</span>
               <button type="button" class="reset-btn" onclick={() => patch({ right_tabs: DEFAULT_RIGHT_TABS.map((t) => ({ ...t })) })}>Reset Default</button>
             </div>
             <div class="dnd-list">
               {#each rightTabs as item, idx (item.id)}
-                {@const meta = RIGHT_TAB_META[item.id]}
+                {@const meta = getRightTabMeta(item.id)}
                 <div
                   class="dnd-row"
                   class:dragging={dragIdx === idx}
@@ -628,6 +731,50 @@
                   <div class="mode-seg">
                     <button type="button" class:active={item.visible} onclick={() => !item.visible && toggleRightTab(item.id)}>Show</button>
                     <button type="button" class:active={!item.visible} class:off={!item.visible} onclick={() => item.visible && toggleRightTab(item.id)}>Hide</button>
+                  </div>
+                </div>
+              {/each}
+            </div>
+
+          {:else}
+            <div class="row-between" style="margin-bottom:0;">
+              <span class="group-label" style="margin:0;">Urutan & tampil/sembunyi Action Center</span>
+              <button type="button" class="reset-btn" onclick={() => patch({ action_items: DEFAULT_ACTION_ITEMS.map((a) => ({ ...a })) })}>Reset Default</button>
+            </div>
+            <div class="dnd-list">
+              {#each actionItems as item, idx (item.id)}
+                {@const meta = getActionItemMeta(item.id)}
+                <div
+                  class="dnd-row"
+                  class:dragging={dragIdx === idx}
+                  class:drop-over={overIdx === idx && dragIdx !== null && dragIdx !== idx}
+                  draggable="true"
+                  role="listitem"
+                  ondragstart={(e) => {
+                    dragIdx = idx;
+                    if (e.dataTransfer) {
+                      e.dataTransfer.effectAllowed = "move";
+                      e.dataTransfer.setData("text/plain", item.id);
+                    }
+                  }}
+                  ondragover={(e) => { e.preventDefault(); overIdx = idx; }}
+                  ondragleave={() => { if (overIdx === idx) overIdx = null; }}
+                  ondrop={(e) => {
+                    e.preventDefault();
+                    if (dragIdx !== null) reorderActionItems(dragIdx, idx);
+                    dragIdx = null;
+                    overIdx = null;
+                  }}
+                  ondragend={() => { dragIdx = null; overIdx = null; }}
+                >
+                  <span class="drag-grip" title="Drag to reorder">⋮⋮</span>
+                  <span class="dnd-icon"><Icon name={meta.icon} size={12} color={meta.color} /></span>
+                  <div class="dnd-info">
+                    <span class="dnd-name">{meta.label}</span>
+                  </div>
+                  <div class="mode-seg">
+                    <button type="button" class:active={item.visible} onclick={() => !item.visible && toggleActionItem(item.id)}>Show</button>
+                    <button type="button" class:active={!item.visible} class:off={!item.visible} onclick={() => item.visible && toggleActionItem(item.id)}>Hide</button>
                   </div>
                 </div>
               {/each}
@@ -706,6 +853,9 @@
             <span>{settings.language === "id" ? "Snippets / Command Vault (;docker, ;git, ...)" : "Snippets / Command Vault (;docker, ;git, ...)"}</span>
             <input type="checkbox" checked={settings.launcher_snippets !== false} onchange={(e) => patch({ launcher_snippets: e.currentTarget.checked })} />
           </label>
+
+        {:else if activeTab === "plugins"}
+          <PluginsSettingsTab lang={settings.language} />
 
         {:else if activeTab === "ai"}
           <label class="toggle-row">

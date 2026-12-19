@@ -148,7 +148,8 @@ export type PillItemId =
   | "timer"
   | "dnd"
   | "caffeine"
-  | "notif";
+  | "notif"
+  | `plugin:${string}`;
 
 export type PillMode = "always" | "auto" | "off";
 
@@ -172,16 +173,28 @@ export const DEFAULT_PILL_ITEMS: PillItemConfig[] = [
   { id: "disk", mode: "off" },
 ];
 
-export function normalizePillItems(items?: PillItemConfig[]): PillItemConfig[] {
+export function normalizePillItems(items?: PillItemConfig[], plugins?: PluginManifest[]): PillItemConfig[] {
+  const pillPlugins = plugins
+    ? plugins.filter((p) => p.enabled && (p.type === "pill" || p.type === "both"))
+    : null;
+  const activePlugIds = pillPlugins ? new Set(pillPlugins.map((p) => `plugin:${p.id}`)) : null;
+
   if (!Array.isArray(items) || items.length === 0) {
-    return DEFAULT_PILL_ITEMS.map((item) => ({ ...item }));
+    const base = DEFAULT_PILL_ITEMS.map((item) => ({ ...item }));
+    if (pillPlugins) {
+      for (const p of pillPlugins) base.push({ id: `plugin:${p.id}`, mode: "always" });
+    }
+    return base;
   }
-  const seen = new Set<PillItemId>();
-  const validIds = new Set<PillItemId>(DEFAULT_PILL_ITEMS.map((i) => i.id));
+  const seen = new Set<string>();
+  const validIds = new Set<string>(DEFAULT_PILL_ITEMS.map((i) => i.id));
   const out: PillItemConfig[] = [];
   for (const item of items) {
-    if (item && validIds.has(item.id) && !seen.has(item.id)) {
-      const mode: PillMode = item.mode === "always" || item.mode === "auto" || item.mode === "off" ? item.mode : "auto";
+    if (!item || seen.has(item.id)) continue;
+    const isPlug = typeof item.id === "string" && item.id.startsWith("plugin:");
+    const allowed = isPlug ? (activePlugIds ? activePlugIds.has(item.id) : true) : validIds.has(item.id);
+    if (allowed) {
+      const mode: PillMode = item.mode === "always" || item.mode === "auto" || item.mode === "off" ? item.mode : "always";
       out.push({ id: item.id, mode });
       seen.add(item.id);
     }
@@ -189,11 +202,18 @@ export function normalizePillItems(items?: PillItemConfig[]): PillItemConfig[] {
   for (const def of DEFAULT_PILL_ITEMS) {
     if (!seen.has(def.id)) out.push({ ...def });
   }
+  if (pillPlugins) {
+    for (const p of pillPlugins) {
+      const pid: PillItemId = `plugin:${p.id}`;
+      if (!seen.has(pid)) out.push({ id: pid, mode: "always" });
+    }
+  }
   return out;
 }
 
-export type LeftTabId = "calendar" | "agenda" | "notes" | "weather";
-export type RightTabId = "system" | "notif" | "actions" | "privacy" | "shelf" | "tools";
+export type LeftTabId = "calendar" | "agenda" | "notes" | "weather" | `plugin:${string}`;
+export type RightTabId = "system" | "notif" | "actions" | "privacy" | "shelf" | "tools" | `plugin:${string}`;
+export type ActionItemId = "power" | "caffeine" | "theme" | "shot" | "clip" | "mixer" | "dnd" | "prefs" | `plugin:${string}`;
 export type LauncherModeId = "apps" | "emoji" | "translate" | "clipboard" | "files";
 
 export interface TabItemConfig<T extends string = string> {
@@ -225,18 +245,38 @@ export const DEFAULT_RIGHT_TABS: TabItemConfig<RightTabId>[] = [
   { id: "tools", visible: true },
 ];
 
+export const DEFAULT_ACTION_ITEMS: TabItemConfig<ActionItemId>[] = [
+  { id: "power", visible: true },
+  { id: "caffeine", visible: true },
+  { id: "theme", visible: true },
+  { id: "shot", visible: true },
+  { id: "clip", visible: true },
+  { id: "mixer", visible: true },
+  { id: "dnd", visible: true },
+  { id: "prefs", visible: true },
+];
+
 function normalizeTabList<T extends string>(
   defaults: TabItemConfig<T>[],
   items?: TabItemConfig<T>[],
+  pluginIds?: T[],
 ): TabItemConfig<T>[] {
+  const activePlugSet = pluginIds ? new Set<string>(pluginIds) : null;
   if (!Array.isArray(items) || items.length === 0) {
-    return defaults.map((t) => ({ ...t }));
+    const base = defaults.map((t) => ({ ...t }));
+    if (pluginIds) {
+      for (const pid of pluginIds) base.push({ id: pid, visible: true });
+    }
+    return base;
   }
-  const valid = new Set(defaults.map((d) => d.id));
-  const seen = new Set<T>();
+  const valid = new Set<string>(defaults.map((d) => d.id));
+  const seen = new Set<string>();
   const out: TabItemConfig<T>[] = [];
   for (const item of items) {
-    if (item && valid.has(item.id) && !seen.has(item.id)) {
+    if (!item || seen.has(item.id)) continue;
+    const isPlug = typeof item.id === "string" && item.id.startsWith("plugin:");
+    const allowed = isPlug ? (activePlugSet ? activePlugSet.has(item.id) : true) : valid.has(item.id);
+    if (allowed) {
       out.push({ id: item.id, visible: item.visible !== false });
       seen.add(item.id);
     }
@@ -244,17 +284,37 @@ function normalizeTabList<T extends string>(
   for (const def of defaults) {
     if (!seen.has(def.id)) out.push({ ...def });
   }
+  if (pluginIds) {
+    for (const pid of pluginIds) {
+      if (!seen.has(pid)) out.push({ id: pid, visible: true });
+    }
+  }
   if (!out.some((t) => t.visible) && out.length > 0) {
     out[0].visible = true;
   }
   return out;
 }
 
-export const normalizeLeftTabs = (items?: TabItemConfig<LeftTabId>[]) =>
-  normalizeTabList(DEFAULT_LEFT_TABS, items);
+export const normalizeLeftTabs = (items?: TabItemConfig<LeftTabId>[], plugins?: PluginManifest[]) => {
+  const plugIds = plugins
+    ? plugins.filter((p) => p.enabled && p.type === "tab" && p.tab_side === "left").map((p) => `plugin:${p.id}` as LeftTabId)
+    : undefined;
+  return normalizeTabList(DEFAULT_LEFT_TABS, items, plugIds);
+};
 
-export const normalizeRightTabs = (items?: TabItemConfig<RightTabId>[]) =>
-  normalizeTabList(DEFAULT_RIGHT_TABS, items);
+export const normalizeRightTabs = (items?: TabItemConfig<RightTabId>[], plugins?: PluginManifest[]) => {
+  const plugIds = plugins
+    ? plugins.filter((p) => p.enabled && p.type === "tab" && p.tab_side !== "left").map((p) => `plugin:${p.id}` as RightTabId)
+    : undefined;
+  return normalizeTabList(DEFAULT_RIGHT_TABS, items, plugIds);
+};
+
+export const normalizeActionItems = (items?: TabItemConfig<ActionItemId>[], plugins?: PluginManifest[]) => {
+  const plugIds = plugins
+    ? plugins.filter((p) => p.enabled && p.type === "action").map((p) => `plugin:${p.id}` as ActionItemId)
+    : undefined;
+  return normalizeTabList(DEFAULT_ACTION_ITEMS, items, plugIds);
+};
 
 export const normalizeLauncherModes = (items?: TabItemConfig<LauncherModeId>[]) =>
   normalizeTabList(DEFAULT_LAUNCHER_MODES, items);
@@ -291,6 +351,7 @@ export interface UserSettings {
   pill_items: PillItemConfig[];
   left_tabs: TabItemConfig<LeftTabId>[];
   right_tabs: TabItemConfig<RightTabId>[];
+  action_items: TabItemConfig<ActionItemId>[];
   launcher_modes: TabItemConfig<LauncherModeId>[];
   launcher_calc: boolean;
   launcher_actions: boolean;
@@ -336,6 +397,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   pill_items: DEFAULT_PILL_ITEMS.map((item) => ({ ...item })),
   left_tabs: DEFAULT_LEFT_TABS.map((t) => ({ ...t })),
   right_tabs: DEFAULT_RIGHT_TABS.map((t) => ({ ...t })),
+  action_items: DEFAULT_ACTION_ITEMS.map((a) => ({ ...a })),
   launcher_modes: DEFAULT_LAUNCHER_MODES.map((m) => ({ ...m })),
   launcher_calc: true,
   launcher_actions: true,
@@ -384,6 +446,74 @@ export interface BtDevice {
   mac: string;
   name: string;
   connected: boolean;
+}
+
+export interface CliOsdPayload {
+  text: string;
+  icon: string;
+  color: string;
+  duration: number;
+  image?: string;
+}
+
+export interface CliProgressPayload {
+  progress: number;
+  label: string;
+  icon: string;
+  color: string;
+  duration: number;
+}
+
+export interface PluginManifest {
+  id: string;
+  name: string;
+  type: "pill" | "launcher" | "both" | "tab" | "action" | "shelf" | string;
+  exec: string;
+  interval_ms: number;
+  prefix: string;
+  description: string;
+  enabled: boolean;
+  on_click?: string | null;
+  tab_side?: "left" | "right" | string;
+  tab_label?: string;
+  icon?: string;
+  dynamic_menu?: boolean;
+  dir: string;
+}
+
+export interface PluginShelfAction {
+  plugin_id: string;
+  action_id: string;
+  label: string;
+  color: string;
+  icon: string;
+}
+
+export interface PluginTabData {
+  title: string;
+  subtitle: string;
+  items: PluginLauncherItem[];
+}
+
+export interface PluginPillState {
+  id: string;
+  name: string;
+  text: string;
+  icon: string;
+  color: string;
+  tooltip: string;
+  visible: boolean;
+  clickable: boolean;
+}
+
+export interface PluginLauncherItem {
+  title: string;
+  subtitle: string;
+  badge: string;
+  color: string;
+  copy: string;
+  exec: string;
+  url: string;
 }
 
 export async function safeInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {

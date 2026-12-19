@@ -228,6 +228,7 @@ pub struct UserSettings {
     pub pill_items: Vec<PillItemConfig>,
     pub left_tabs: Vec<TabItemConfig>,
     pub right_tabs: Vec<TabItemConfig>,
+    pub action_items: Vec<TabItemConfig>,
     pub launcher_modes: Vec<TabItemConfig>,
     pub launcher_calc: bool,
     pub launcher_actions: bool,
@@ -275,6 +276,7 @@ impl Default for UserSettings {
             pill_items: Vec::new(),
             left_tabs: Vec::new(),
             right_tabs: Vec::new(),
+            action_items: Vec::new(),
             launcher_modes: Vec::new(),
             launcher_calc: true,
             launcher_actions: true,
@@ -342,4 +344,88 @@ pub struct ShelfItem {
     #[serde(default)]
     pub thumb: Option<String>,
     pub time: String,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+#[serde(default)]
+pub struct PluginManifest {
+    pub id: String,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub plugin_type: String,
+    pub exec: String,
+    pub interval_ms: u64,
+    pub prefix: String,
+    pub description: String,
+    pub enabled: bool,
+    pub on_click: Option<String>,
+    pub tab_side: String,
+    pub tab_label: String,
+    pub icon: String,
+    pub dynamic_menu: bool,
+    #[serde(skip_deserializing)]
+    pub dir: String,
+}
+
+impl Default for PluginManifest {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            plugin_type: "pill".to_string(),
+            exec: String::new(),
+            interval_ms: 5000,
+            prefix: String::new(),
+            description: String::new(),
+            enabled: true,
+            on_click: None,
+            tab_side: "right".to_string(),
+            tab_label: String::new(),
+            icon: "plugin".to_string(),
+            dynamic_menu: false,
+            dir: String::new(),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct PluginShelfAction {
+    pub plugin_id: String,
+    pub action_id: String,
+    pub label: String,
+    pub color: String,
+    pub icon: String,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct PluginTabData {
+    pub title: String,
+    pub subtitle: String,
+    pub items: Vec<PluginLauncherItem>,
+}
+
+#[derive(Serialize, Clone)]
+pub struct PluginPillState {
+    pub id: String,
+    pub name: String,
+    pub text: String,
+    pub icon: String,
+    pub color: String,
+    pub tooltip: String,
+    pub visible: bool,
+    pub clickable: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct PluginLauncherItem {
+    pub title: String,
+    pub subtitle: String,
+    pub badge: String,
+    pub color: String,
+    pub copy: String,
+    pub exec: String,
+    pub url: String,
 }

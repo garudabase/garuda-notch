@@ -1,6 +1,8 @@
 mod agenda;
+mod cli;
 mod models;
 mod platform;
+mod plugins;
 mod settings;
 
 use models::{
@@ -1006,6 +1008,10 @@ pub fn send_ipc_cmd(cmd: &str) -> bool {
     false
 }
 
+pub fn handle_cli(args: &[String]) -> bool {
+    cli::handle_cli_args(args)
+}
+
 #[cfg(unix)]
 fn start_ipc_listener(app: tauri::AppHandle) {
     std::thread::spawn(move || {
@@ -1017,6 +1023,33 @@ fn start_ipc_listener(app: tauri::AppHandle) {
                 let mut buf = String::new();
                 let _ = conn.read_to_string(&mut buf);
                 let cmd = buf.trim();
+                if cmd.starts_with('{') {
+                    if let Ok(val) = serde_json::from_str::<serde_json::Value>(cmd) {
+                        match val.get("cmd").and_then(|c| c.as_str()).unwrap_or("") {
+                            "osd" => {
+                                let _ = app.emit("notch://cli-osd", &val);
+                            }
+                            "progress" => {
+                                let _ = app.emit("notch://cli-progress", &val);
+                            }
+                            "add-shelf" => {
+                                let _ = app.emit("notch://add-shelf", &val);
+                            }
+                            "add-shelf-text" => {
+                                let _ = app.emit("notch://add-shelf-text", &val);
+                            }
+                            "hide-osd" => {
+                                let _ = app.emit("notch://cli-hide-osd", ());
+                            }
+                            "reload-plugins" => {
+                                plugins::clear_cache();
+                                let _ = app.emit("notch://plugins-reload", ());
+                            }
+                            _ => {}
+                        }
+                    }
+                    continue;
+                }
                 match cmd {
                     "launcher" => {
                         let _ = app.emit("notch://launcher", ());
@@ -1380,6 +1413,110 @@ async fn ask_ai(prompt: String, history: Option<Vec<AiChatMessage>>) -> Result<S
     .map_err(|e| format!("AI task error: {e}"))?
 }
 
+#[tauri::command]
+fn get_plugins_dir() -> String {
+    plugins::plugins_dir()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| "~/.config/garuda-notch/plugins".to_string())
+}
+
+#[tauri::command]
+async fn list_plugins() -> Vec<models::PluginManifest> {
+    tauri::async_runtime::spawn_blocking(plugins::list_plugins)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+fn toggle_plugin(app: tauri::AppHandle, id: String, enabled: bool) -> Result<(), String> {
+    plugins::toggle_plugin(&id, enabled)?;
+    let _ = app.emit("notch://plugins-reload", ());
+    Ok(())
+}
+
+#[tauri::command]
+async fn reload_plugins(app: tauri::AppHandle) -> Vec<models::PluginManifest> {
+    plugins::clear_cache();
+    let _ = app.emit("notch://plugins-reload", ());
+    tauri::async_runtime::spawn_blocking(plugins::list_plugins)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn poll_pill_plugins() -> Vec<models::PluginPillState> {
+    tauri::async_runtime::spawn_blocking(plugins::poll_pill_plugins)
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn query_launcher_plugin(id: String, query: String) -> Vec<models::PluginLauncherItem> {
+    tauri::async_runtime::spawn_blocking(move || plugins::query_launcher_plugin(&id, &query))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn query_tab_plugin(id: String) -> models::PluginTabData {
+    tauri::async_runtime::spawn_blocking(move || plugins::query_tab_plugin(&id))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn trigger_plugin_click(id: String) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || plugins::trigger_plugin_click(&id))
+        .await
+        .map_err(|e| format!("plugin click failed: {e}"))?
+}
+
+#[tauri::command]
+async fn list_shelf_actions(
+    kind: String,
+    label: String,
+    payload: String,
+) -> Vec<models::PluginShelfAction> {
+    tauri::async_runtime::spawn_blocking(move || plugins::list_shelf_actions(&kind, &label, &payload))
+        .await
+        .unwrap_or_default()
+}
+
+#[tauri::command]
+async fn run_shelf_plugin_action(
+    plugin_id: String,
+    action_id: String,
+    kind: String,
+    label: String,
+    payload: String,
+) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        plugins::run_shelf_plugin_action(&plugin_id, &action_id, &kind, &label, &payload)
+    })
+    .await
+    .map_err(|e| format!("shelf plugin action failed: {e}"))?
+}
+
+#[tauri::command]
+fn install_example_plugins(app: tauri::AppHandle) -> Result<Vec<String>, String> {
+    let created = plugins::install_example_plugins()?;
+    let _ = app.emit("notch://plugins-reload", ());
+    Ok(created)
+}
+
+#[tauri::command]
+fn open_url_safe(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err("Only http/https URLs are supported".to_string());
+    }
+    Command::new("xdg-open")
+        .arg(trimmed)
+        .spawn()
+        .map_err(|e| format!("failed to open url: {e}"))?;
+    Ok(())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let mut sys = System::new_all();
@@ -1475,7 +1612,19 @@ pub fn run() {
             list_ai_history,
             save_ai_history,
             ask_ai,
-            log_error
+            log_error,
+            get_plugins_dir,
+            list_plugins,
+            toggle_plugin,
+            reload_plugins,
+            poll_pill_plugins,
+            query_launcher_plugin,
+            query_tab_plugin,
+            trigger_plugin_click,
+            list_shelf_actions,
+            run_shelf_plugin_action,
+            install_example_plugins,
+            open_url_safe
         ])
         .run(tauri::generate_context!())
         .expect("error while running garuda-notch");
